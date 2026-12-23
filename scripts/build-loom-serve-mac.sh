@@ -95,10 +95,11 @@ bazel_flags=(
   --stamp
   "--embed_label=${version}@${commit}"
   --//loom/config:shared_tools=false
-  --//runtime/config/hal:drivers=task,vulkan
-  --//libamdf/config:enabled=false
-  --//loom/config/arch:enable=spirv,vm
-  --//loom/config/emit:enable=spirv,vm
+  --//runtime/config/hal:drivers=task,amd-gpu,vulkan
+  --//libamdf/config:enabled=true
+  --//libamdf/config:families=rdna,cdna
+  --//loom/config/arch:enable=amdgpu,spirv,vm
+  --//loom/config/emit:enable=elf,spirv,vm
   --//loom/config/execute:enable=iree_hal,iree_vm
   --//loom/config/serve:audio_codecs=wav,mp3,flac
   --//loom/config/serve:image_input=true
@@ -133,6 +134,7 @@ otool -L "$app_dir/Contents/MacOS/loom-serve"
 
 # Verify executable works before signing
 "$app_dir/Contents/MacOS/loom-serve" --version
+"$app_dir/Contents/MacOS/loom-serve" --list-drivers
 
 # 4. Prepare entitlements and sign LoomServe.app
 ent_plist="$work_dir/entitlements.plist"

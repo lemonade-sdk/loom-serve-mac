@@ -1,0 +1,3554 @@
+diff --git a/build_tools/third_party/linux_uapi/BUILD.bazel b/build_tools/third_party/linux_uapi/BUILD.bazel
+index b1b088a0..e454e4f0 100644
+--- a/build_tools/third_party/linux_uapi/BUILD.bazel
++++ b/build_tools/third_party/linux_uapi/BUILD.bazel
+@@ -124,6 +124,19 @@ cc_library(
+     visibility = ["//third_party:__pkg__"],
+ )
+ 
++cc_library(
++    name = "macos_linux_uapi_compat",
++    hdrs = [
++        "macos_compat/asm/ioctl.h",
++        "macos_compat/linux/ioctl.h",
++        "macos_compat/linux/sync_file.h",
++        "macos_compat/linux/types.h",
++    ],
++    includes = ["macos_compat"],
++    tags = ["manual"],
++    target_compatible_with = ["@platforms//os:macos"],
++)
++
+ cc_library(
+     name = "linux_drm_uapi",
+     hdrs = [
+@@ -134,8 +147,16 @@ cc_library(
+     ],
+     includes = ["include"],
+     tags = ["manual"],
+-    target_compatible_with = ["@platforms//os:linux"],
++    target_compatible_with = select({
++        "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
++        "//conditions:default": ["@platforms//:incompatible"],
++    }),
+     visibility = ["//third_party:__pkg__"],
++    deps = select({
++        "@platforms//os:macos": [":macos_linux_uapi_compat"],
++        "//conditions:default": [],
++    }),
+ )
+ 
+ cc_library(
+@@ -143,7 +164,11 @@ cc_library(
+     hdrs = [":_linux_amdgpu_header"],
+     includes = ["include"],
+     tags = ["manual"],
+-    target_compatible_with = ["@platforms//os:linux"],
++    target_compatible_with = select({
++        "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
++        "//conditions:default": ["@platforms//:incompatible"],
++    }),
+     visibility = ["//third_party:__pkg__"],
+     deps = [":linux_drm_uapi"],
+ )
+@@ -156,7 +181,11 @@ cc_library(
+     ],
+     includes = ["include"],
+     tags = ["manual"],
+-    target_compatible_with = ["@platforms//os:linux"],
++    target_compatible_with = select({
++        "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
++        "//conditions:default": ["@platforms//:incompatible"],
++    }),
+     visibility = ["//third_party:__pkg__"],
+     deps = [":linux_drm_uapi"],
+ )
+diff --git a/build_tools/third_party/linux_uapi/macos_compat/asm/ioctl.h b/build_tools/third_party/linux_uapi/macos_compat/asm/ioctl.h
+new file mode 100644
+index 00000000..221b2304
+--- /dev/null
++++ b/build_tools/third_party/linux_uapi/macos_compat/asm/ioctl.h
+@@ -0,0 +1,61 @@
++// Linux ioctl number encoding (asm-generic/ioctl.h) for macOS builds of
++// Linux DRM/amdgpu/KFD UAPI headers. Includes <sys/ioctl.h> first so later
++// inclusions in the same TU cannot restore BSD _IOC macros.
++#ifndef AMDF_MACOS_COMPAT_ASM_IOCTL_H_
++#define AMDF_MACOS_COMPAT_ASM_IOCTL_H_
++
++#ifdef __APPLE__
++#include <sys/ioctl.h>
++#endif
++
++#undef _IOC
++#undef _IO
++#undef _IOR
++#undef _IOW
++#undef _IOWR
++#undef _IOC_DIR
++#undef _IOC_TYPE
++#undef _IOC_NR
++#undef _IOC_SIZE
++#undef _IOC_NONE
++#undef _IOC_READ
++#undef _IOC_WRITE
++
++#define _IOC_NRBITS 8
++#define _IOC_TYPEBITS 8
++#define _IOC_SIZEBITS 14
++#define _IOC_DIRBITS 2
++
++#define _IOC_NRMASK ((1 << _IOC_NRBITS) - 1)
++#define _IOC_TYPEMASK ((1 << _IOC_TYPEBITS) - 1)
++#define _IOC_SIZEMASK ((1 << _IOC_SIZEBITS) - 1)
++#define _IOC_DIRMASK ((1 << _IOC_DIRBITS) - 1)
++
++#define _IOC_NRSHIFT 0
++#define _IOC_TYPESHIFT (_IOC_NRSHIFT + _IOC_NRBITS)
++#define _IOC_SIZESHIFT (_IOC_TYPESHIFT + _IOC_TYPEBITS)
++#define _IOC_DIRSHIFT (_IOC_SIZESHIFT + _IOC_SIZEBITS)
++
++#define _IOC_NONE 0U
++#define _IOC_WRITE 1U
++#define _IOC_READ 2U
++
++#define _IOC(dir, type, nr, size)                               \
++  (((dir) << _IOC_DIRSHIFT) | ((type) << _IOC_TYPESHIFT) |      \
++   ((nr) << _IOC_NRSHIFT) | ((size) << _IOC_SIZESHIFT))
++#define _IOC_TYPECHECK(t) (sizeof(t))
++
++#define _IO(type, nr) _IOC(_IOC_NONE, (type), (nr), 0)
++#define _IOR(type, nr, size) \
++  _IOC(_IOC_READ, (type), (nr), (_IOC_TYPECHECK(size)))
++#define _IOW(type, nr, size) \
++  _IOC(_IOC_WRITE, (type), (nr), (_IOC_TYPECHECK(size)))
++#define _IOWR(type, nr, size) \
++  _IOC(_IOC_READ | _IOC_WRITE, (type), (nr), (_IOC_TYPECHECK(size)))
++
++#define _IOC_DIR(nr) (((nr) >> _IOC_DIRSHIFT) & _IOC_DIRMASK)
++#define _IOC_TYPE(nr) (((nr) >> _IOC_TYPESHIFT) & _IOC_TYPEMASK)
++#define _IOC_NR(nr) (((nr) >> _IOC_NRSHIFT) & _IOC_NRMASK)
++#define _IOC_SIZE(nr) (((nr) >> _IOC_SIZESHIFT) & _IOC_SIZEMASK)
++
++#endif  // AMDF_MACOS_COMPAT_ASM_IOCTL_H_
+diff --git a/build_tools/third_party/linux_uapi/macos_compat/linux/ioctl.h b/build_tools/third_party/linux_uapi/macos_compat/linux/ioctl.h
+new file mode 100644
+index 00000000..78262062
+--- /dev/null
++++ b/build_tools/third_party/linux_uapi/macos_compat/linux/ioctl.h
+@@ -0,0 +1,4 @@
++#ifndef AMDF_MACOS_COMPAT_LINUX_IOCTL_H_
++#define AMDF_MACOS_COMPAT_LINUX_IOCTL_H_
++#include <asm/ioctl.h>
++#endif  // AMDF_MACOS_COMPAT_LINUX_IOCTL_H_
+diff --git a/build_tools/third_party/linux_uapi/macos_compat/linux/sync_file.h b/build_tools/third_party/linux_uapi/macos_compat/linux/sync_file.h
+new file mode 100644
+index 00000000..2d22a051
+--- /dev/null
++++ b/build_tools/third_party/linux_uapi/macos_compat/linux/sync_file.h
+@@ -0,0 +1,37 @@
++// Linux sync_file UAPI definitions for macOS libmlg_drm KFD builds.
++#ifndef AMDF_MACOS_COMPAT_LINUX_SYNC_FILE_H_
++#define AMDF_MACOS_COMPAT_LINUX_SYNC_FILE_H_
++
++#include <linux/ioctl.h>
++#include <linux/types.h>
++
++struct sync_merge_data {
++  char name[32];
++  __s32 fd2;
++  __s32 fence;
++  __u32 flags;
++  __u32 pad;
++};
++
++struct sync_fence_info {
++  char obj_name[32];
++  char driver_name[32];
++  __s32 status;
++  __u32 flags;
++  __u64 timestamp_ns;
++};
++
++struct sync_file_info {
++  char name[32];
++  __s32 status;
++  __u32 flags;
++  __u32 num_fences;
++  __u32 pad;
++  __u64 sync_fence_info;
++};
++
++#define SYNC_IOC_MAGIC '>'
++#define SYNC_IOC_MERGE _IOWR(SYNC_IOC_MAGIC, 3, struct sync_merge_data)
++#define SYNC_IOC_FILE_INFO _IOWR(SYNC_IOC_MAGIC, 4, struct sync_file_info)
++
++#endif  // AMDF_MACOS_COMPAT_LINUX_SYNC_FILE_H_
+diff --git a/build_tools/third_party/linux_uapi/macos_compat/linux/types.h b/build_tools/third_party/linux_uapi/macos_compat/linux/types.h
+new file mode 100644
+index 00000000..c0d4a1ae
+--- /dev/null
++++ b/build_tools/third_party/linux_uapi/macos_compat/linux/types.h
+@@ -0,0 +1,34 @@
++// Minimal Linux UAPI integer typedefs for macOS builds of DRM/amdgpu/KFD headers.
++#ifndef AMDF_MACOS_COMPAT_LINUX_TYPES_H_
++#define AMDF_MACOS_COMPAT_LINUX_TYPES_H_
++
++#include <stddef.h>
++#include <stdint.h>
++
++typedef int8_t __s8;
++typedef uint8_t __u8;
++typedef int16_t __s16;
++typedef uint16_t __u16;
++typedef int32_t __s32;
++typedef uint32_t __u32;
++typedef int64_t __s64;
++typedef uint64_t __u64;
++typedef uint16_t __le16;
++typedef uint16_t __be16;
++typedef uint32_t __le32;
++typedef uint32_t __be32;
++typedef uint64_t __le64;
++typedef uint64_t __be64;
++typedef size_t __kernel_size_t;
++typedef long __kernel_ssize_t;
++#define __aligned_u64 __u64 __attribute__((aligned(8)))
++#define __aligned_s64 __s64 __attribute__((aligned(8)))
++
++#ifndef __user
++#define __user
++#endif
++#ifndef __bitwise
++#define __bitwise
++#endif
++
++#endif  // AMDF_MACOS_COMPAT_LINUX_TYPES_H_
+diff --git a/libamdf/BUILD.bazel b/libamdf/BUILD.bazel
+index 157cb52b..f2330a73 100644
+--- a/libamdf/BUILD.bazel
++++ b/libamdf/BUILD.bazel
+@@ -58,6 +58,7 @@ amdf_library(
+     components = ["//libamdf/src/provider"],
+     target_compatible_with = select({
+         "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
+         "@platforms//os:windows": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+diff --git a/libamdf/config/provider/BUILD.bazel b/libamdf/config/provider/BUILD.bazel
+index bf8c33c5..49e40cc8 100644
+--- a/libamdf/config/provider/BUILD.bazel
++++ b/libamdf/config/provider/BUILD.bazel
+@@ -65,11 +65,20 @@ selects.config_setting_group(
+     ],
+ )
+ 
++config_setting(
++    name = "macos_arm64",
++    constraint_values = [
++        "@platforms//os:macos",
++        "@platforms//cpu:arm64",
++    ],
++)
++
+ selects.config_setting_group(
+     name = "gpu_platform",
+     match_any = [
+         ":windows",
+         ":linux_x86_64",
++        ":macos_arm64",
+     ],
+ )
+ 
+diff --git a/libamdf/src/BUILD.bazel b/libamdf/src/BUILD.bazel
+index 440db680..2edcdac4 100644
+--- a/libamdf/src/BUILD.bazel
++++ b/libamdf/src/BUILD.bazel
+@@ -434,6 +434,7 @@ amdf_cc_library(
+     name = "core",
+     target_compatible_with = select({
+         "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
+         "@platforms//os:windows": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+@@ -451,6 +452,7 @@ amdf_cc_library(
+         ":user_queue",
+     ] + select({
+         "@platforms//os:linux": ["//libamdf/src/platform/linux"],
++        "@platforms//os:macos": ["//libamdf/src/platform/macos"],
+         "@platforms//os:windows": ["//libamdf/src/platform/windows"],
+         "//conditions:default": [],
+     }),
+diff --git a/libamdf/src/gpu/BUILD.bazel b/libamdf/src/gpu/BUILD.bazel
+index fc3a94d1..8f2a0b53 100644
+--- a/libamdf/src/gpu/BUILD.bazel
++++ b/libamdf/src/gpu/BUILD.bazel
+@@ -139,9 +139,10 @@ amdf_cc_library(
+ 
+ amdf_cc_library(
+     name = "gpu",
+-    target_compatible_with = ["@platforms//cpu:x86_64"] + select({
+-        "@platforms//os:linux": [],
+-        "@platforms//os:windows": [],
++    target_compatible_with = select({
++        "@platforms//os:macos": ["@platforms//cpu:arm64"],
++        "@platforms//os:linux": ["@platforms//cpu:x86_64"],
++        "@platforms//os:windows": ["@platforms//cpu:x86_64"],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+     visibility = ["//libamdf/src/provider:__pkg__"],
+diff --git a/libamdf/src/gpu/umd/BUILD.bazel b/libamdf/src/gpu/umd/BUILD.bazel
+index 6afb8d3f..97844bf3 100644
+--- a/libamdf/src/gpu/umd/BUILD.bazel
++++ b/libamdf/src/gpu/umd/BUILD.bazel
+@@ -150,13 +150,15 @@ amdf_cc_library(
+     name = "native",
+     srcs = select({
+         "@platforms//os:linux": ["native_linux.c"],
++        "@platforms//os:macos": ["native_macos.c"],
+         "@platforms//os:windows": ["native_windows.c"],
+         "//conditions:default": [],
+     }),
+     hdrs = ["native.h"],
+-    target_compatible_with = ["@platforms//cpu:x86_64"] + select({
+-        "@platforms//os:linux": [],
+-        "@platforms//os:windows": [],
++    target_compatible_with = select({
++        "@platforms//os:macos": ["@platforms//cpu:arm64"],
++        "@platforms//os:linux": ["@platforms//cpu:x86_64"],
++        "@platforms//os:windows": ["@platforms//cpu:x86_64"],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+     visibility = ["//libamdf/src/gpu:__subpackages__"],
+@@ -167,6 +169,9 @@ amdf_cc_library(
+             "//libamdf/src/gpu/umd/kfd:api",
+             "//libamdf/src/platform/linux:endpoint_state",
+         ],
++        "@platforms//os:macos": [
++            "//libamdf/src/gpu/umd/kfd:api",
++        ],
+         "@platforms//os:windows": ["//libamdf/src/gpu/umd/wddm:api"],
+         "//conditions:default": [],
+     }),
+@@ -174,9 +179,10 @@ amdf_cc_library(
+ 
+ amdf_cc_library(
+     name = "umd",
+-    target_compatible_with = ["@platforms//cpu:x86_64"] + select({
+-        "@platforms//os:linux": [],
+-        "@platforms//os:windows": [],
++    target_compatible_with = select({
++        "@platforms//os:macos": ["@platforms//cpu:arm64"],
++        "@platforms//os:linux": ["@platforms//cpu:x86_64"],
++        "@platforms//os:windows": ["@platforms//cpu:x86_64"],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+     visibility = ["//libamdf/src/gpu:__pkg__"],
+@@ -195,6 +201,9 @@ amdf_cc_library(
+             "//libamdf/src/gpu/umd/dxg/linux:linux_dxg",
+             "//libamdf/src/gpu/umd/kfd",
+         ],
++        "@platforms//os:macos": [
++            "//libamdf/src/gpu/umd/kfd",
++        ],
+         "@platforms//os:windows": ["//libamdf/src/gpu/umd/wddm"],
+         "//conditions:default": [],
+     }),
+diff --git a/libamdf/src/gpu/umd/kfd/BUILD.bazel b/libamdf/src/gpu/umd/kfd/BUILD.bazel
+index f19efd97..8d09f51a 100644
+--- a/libamdf/src/gpu/umd/kfd/BUILD.bazel
++++ b/libamdf/src/gpu/umd/kfd/BUILD.bazel
+@@ -14,11 +14,22 @@ package(
+     licenses = ["notice"],
+ )
+ 
+-KFD_COMPATIBILITY = [
++KFD_COMPATIBILITY = select({
++    "@platforms//os:linux": ["@platforms//cpu:x86_64"],
++    "@platforms//os:macos": ["@platforms//cpu:arm64"],
++    "//conditions:default": ["@platforms//:incompatible"],
++})
++
++KFD_TEST_COMPATIBILITY = [
+     "@platforms//os:linux",
+     "@platforms//cpu:x86_64",
+ ]
+ 
++KFD_COPTS = select({
++    "@platforms//os:macos": ["-DAMDF_MACOS_REDIRECT_SYSCALLS=1"],
++    "//conditions:default": [],
++})
++
+ amdf_cc_library(
+     name = "memory_lock",
+     srcs = ["memory_lock.c"],
+@@ -79,6 +90,7 @@ amdf_cc_library(
+     name = "topology",
+     srcs = ["topology.c"],
+     hdrs = ["topology.h"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     visibility = ["//libamdf/src/gpu/umd/kfd:__subpackages__"],
+     deps = [
+@@ -89,7 +101,10 @@ amdf_cc_library(
+         "//libamdf/src/platform/linux:file",
+         "//third_party:linux_amdgpu_uapi",
+         "//third_party:linux_kfd_uapi",
+-    ],
++    ] + select({
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:mlg_drm_loader"],
++        "//conditions:default": [],
++    }),
+ )
+ 
+ amdf_cc_test(
+@@ -148,6 +163,7 @@ amdf_cc_library(
+     name = "instance",
+     srcs = ["instance.c"],
+     hdrs = ["instance.h"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     deps = [
+         ":file",
+@@ -163,6 +179,7 @@ amdf_cc_library(
+ amdf_cc_library(
+     name = "clock",
+     srcs = ["clock.c"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     deps = [
+         ":device_state",
+@@ -208,6 +225,7 @@ amdf_cc_library(
+     name = "hdp",
+     srcs = ["hdp.c"],
+     hdrs = ["hdp.h"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     visibility = ["//libamdf/src/gpu/umd/kfd/target:__pkg__"],
+     deps = [
+@@ -289,6 +307,7 @@ amdf_cc_library(
+     name = "doorbell",
+     srcs = ["doorbell.c"],
+     hdrs = ["doorbell.h"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     deps = [
+         ":buffer",
+@@ -319,6 +338,7 @@ amdf_cc_library(
+     name = "user_queue_native",
+     srcs = ["user_queue_native.c"],
+     hdrs = ["user_queue_native.h"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     deps = [
+         ":buffer",
+@@ -364,6 +384,7 @@ amdf_cc_library(
+     name = "buffer",
+     srcs = ["buffer.c"],
+     hdrs = ["buffer.h"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     visibility = ["//libamdf/src/gpu/umd/kfd:__subpackages__"],
+     deps = [
+@@ -427,6 +448,7 @@ amdf_cc_library(
+         "memory_reservation.c",
+     ],
+     hdrs = ["memory.h"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     deps = [
+         ":buffer",
+@@ -486,6 +508,7 @@ amdf_cc_test(
+ amdf_cc_library(
+     name = "endpoint_profile",
+     srcs = ["endpoint_profile.c"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     deps = [
+         ":topology",
+@@ -566,6 +589,7 @@ amdf_cc_test(
+ amdf_cc_library(
+     name = "event",
+     srcs = ["event.c"],
++    copts = KFD_COPTS,
+     target_compatible_with = KFD_COMPATIBILITY,
+     deps = [
+         ":device_state",
+diff --git a/libamdf/src/gpu/umd/kfd/buffer.c b/libamdf/src/gpu/umd/kfd/buffer.c
+index 12b28065..63fc7587 100644
+--- a/libamdf/src/gpu/umd/kfd/buffer.c
++++ b/libamdf/src/gpu/umd/kfd/buffer.c
+@@ -38,6 +38,10 @@ struct amdf_gpu_kfd_buffer_t {
+     // True after a shared backing view replaced part of the empty reservation.
+     bool contains_backing;
+   } reservation;
++#ifdef __APPLE__
++  // Separate CPU mapping from libmlg_drm (which does not support MAP_FIXED).
++  void* host_mapping;
++#endif
+   // Immutable unique GPU IDs in owner-first native map order.
+   uint32_t gpu_ids[];
+ };
+@@ -112,6 +116,15 @@ static amdf_status_t amdf_gpu_kfd_buffer_release_native(
+     }
+     buffer->handle = 0;
+   }
++#ifdef __APPLE__
++  if (buffer->host_mapping != NULL) {
++    if (munmap(buffer->host_mapping, buffer->byte_length) != 0) {
++      return amdf_linux_error(errno);
++    }
++    buffer->host_mapping = NULL;
++    buffer->reservation.contains_backing = false;
++  }
++#endif
+   if (buffer->reservation.base != NULL) {
+     if (munmap(buffer->reservation.base, buffer->reservation.byte_length) !=
+         0) {
+@@ -284,6 +297,18 @@ amdf_status_t amdf_gpu_kfd_buffer_prepare(
+   void* host_pointer = create_info->host_pointer;
+   if (amdf_status_is_ok(status) &&
+       create_info->host_access == AMDF_GPU_KFD_BUFFER_HOST_ACCESS_MAPPED) {
++#ifdef __APPLE__
++    void* mapping = mmap(NULL, create_info->byte_length,
++                         PROT_READ | PROT_WRITE, MAP_SHARED,
++                         device->render_descriptor, allocate.mmap_offset);
++    if (mapping == MAP_FAILED) {
++      status = amdf_linux_error(errno);
++    } else {
++      buffer->host_mapping = mapping;
++      host_pointer = mapping;
++      buffer->reservation.contains_backing = true;
++    }
++#else
+     // MAP_FIXED only replaces pages in this object's own PROT_NONE reservation.
+     void* mapping = mmap((void*)address, create_info->byte_length,
+                          PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED,
+@@ -294,6 +319,7 @@ amdf_status_t amdf_gpu_kfd_buffer_prepare(
+       host_pointer = mapping;
+       buffer->reservation.contains_backing = true;
+     }
++#endif
+   }
+ 
+   if (amdf_status_is_ok(status)) {
+diff --git a/libamdf/src/gpu/umd/kfd/device.c b/libamdf/src/gpu/umd/kfd/device.c
+index e7db6e1f..e0385637 100644
+--- a/libamdf/src/gpu/umd/kfd/device.c
++++ b/libamdf/src/gpu/umd/kfd/device.c
+@@ -80,10 +80,13 @@ amdf_status_t amdf_gpu_umd_device_create(
+         .reset_epoch = 1,
+         .features = device->topology.memory_features |
+                     AMDF_GPU_DEVICE_FEATURE_NATIVE_EVENTS |
+-                    AMDF_GPU_DEVICE_FEATURE_DEVICE_RECREATION |
+-                    (native_lifetime == AMDF_NATIVE_LIFETIME_PROCESS
+-                         ? AMDF_GPU_DEVICE_FEATURE_HOST_REGISTRATION
+-                         : 0),
++                    AMDF_GPU_DEVICE_FEATURE_DEVICE_RECREATION
++#ifndef __APPLE__
++                    | (native_lifetime == AMDF_NATIVE_LIFETIME_PROCESS
++                           ? AMDF_GPU_DEVICE_FEATURE_HOST_REGISTRATION
++                           : 0)
++#endif
++        ,
+         .memory =
+             {
+                 .flags = AMDF_MEMORY_SCOPE_FLAG_AVAILABLE_BYTES |
+diff --git a/libamdf/src/gpu/umd/kfd/memory.c b/libamdf/src/gpu/umd/kfd/memory.c
+index ca11e92e..0e9b4431 100644
+--- a/libamdf/src/gpu/umd/kfd/memory.c
++++ b/libamdf/src/gpu/umd/kfd/memory.c
+@@ -247,6 +247,22 @@ static amdf_memory_host_description_t amdf_gpu_umd_memory_describe_host(
+       (properties & AMDF_HOST_MEMORY_PROPERTY_WRITE_BACK) != 0;
+   const uint32_t line_size = device->cache_line_size;
+   amdf_cache_transition_t flush = {0};
++#ifdef __APPLE__
++  if (write_back || device->hdp != NULL) {
++    flush = (amdf_cache_transition_t){
++        .kind = AMDF_CACHE_TRANSITION_KIND_RANGE,
++        .executor = AMDF_CACHE_TRANSITION_EXECUTOR_HOST_API,
++        .host_operation = AMDF_HOST_CACHE_OPERATION_FLUSH,
++        .range_granularity = line_size,
++    };
++  }
++  const amdf_cache_transition_t invalidate = {
++      .kind = AMDF_CACHE_TRANSITION_KIND_RANGE,
++      .executor = AMDF_CACHE_TRANSITION_EXECUTOR_HOST_API,
++      .host_operation = AMDF_HOST_CACHE_OPERATION_INVALIDATE,
++      .range_granularity = line_size,
++  };
++#else
+   if (write_back) {
+     flush = (amdf_cache_transition_t){
+         .kind = AMDF_CACHE_TRANSITION_KIND_RANGE,
+@@ -277,6 +293,7 @@ static amdf_memory_host_description_t amdf_gpu_umd_memory_describe_host(
+       .host_fence_after = AMDF_HOST_CACHE_FENCE_X86_MFENCE,
+       .range_granularity = line_size,
+   };
++#endif
+   return (amdf_memory_host_description_t){
+       .properties = properties,
+       .cache_line_size = line_size,
+diff --git a/libamdf/src/gpu/umd/kfd/memory_profile.c b/libamdf/src/gpu/umd/kfd/memory_profile.c
+index 1a916cbc..f6123335 100644
+--- a/libamdf/src/gpu/umd/kfd/memory_profile.c
++++ b/libamdf/src/gpu/umd/kfd/memory_profile.c
+@@ -294,6 +294,13 @@ amdf_status_t amdf_gpu_kfd_query_memory_profile(
+   uint32_t ordinal = AMDF_GPU_KFD_MEMORY_PROFILE_SYSTEM_COUNT;
+   if (memory_profile_ordinal < ordinal) {
+     profile.memory_class = AMDF_MEMORY_CLASS_SYSTEM;
++#ifdef __APPLE__
++    profile.roles =
++        AMDF_MEMORY_PROFILE_ROLE_CREATE | AMDF_MEMORY_PROFILE_ROLE_HOST_MAP;
++    profile.guaranteed_flags = AMDF_MEMORY_FLAG_HOST_VISIBLE |
++                               AMDF_MEMORY_FLAG_HOST_COHERENT |
++                               AMDF_MEMORY_FLAG_DEVICE_ADDRESS;
++#else
+     profile.roles = AMDF_MEMORY_PROFILE_ROLE_CREATE |
+                     AMDF_MEMORY_PROFILE_ROLE_EXPORT |
+                     AMDF_MEMORY_PROFILE_ROLE_HOST_MAP;
+@@ -301,12 +308,18 @@ amdf_status_t amdf_gpu_kfd_query_memory_profile(
+         AMDF_MEMORY_FLAG_HOST_VISIBLE | AMDF_MEMORY_FLAG_SHAREABLE |
+         AMDF_MEMORY_FLAG_HOST_COHERENT | AMDF_MEMORY_FLAG_DEVICE_ADDRESS |
+         AMDF_MEMORY_FLAG_HOST_ADDRESS_IDENTITY;
++#endif
+     if (uncached_system) {
+       profile.guaranteed_flags |= AMDF_MEMORY_FLAG_DEVICE_UNCACHED;
+     }
++#ifdef __APPLE__
++    profile.supported_flags =
++        profile.guaranteed_flags | AMDF_MEMORY_FLAG_MAPPING_SOURCE;
++#else
+     profile.supported_flags = profile.guaranteed_flags |
+                               AMDF_MEMORY_FLAG_MAPPING_SOURCE |
+                               AMDF_MEMORY_FLAG_HOST_MAPPING_SOURCE;
++#endif
+     // Unified backing is local to both CPU and GPU regardless of GPU cache
+     // policy. Keep its SYSTEM acquisition and write-back host mapping.
+     if (topology->integrated) {
+@@ -326,6 +339,7 @@ amdf_status_t amdf_gpu_kfd_query_memory_profile(
+     // VM_IO/PFNMAP views, so direct I/O and registered buffers remain excluded.
+     profile.host_mapping.features |= AMDF_HOST_MAPPING_FEATURE_ATOMIC_ACCESS |
+                                      AMDF_HOST_MAPPING_FEATURE_BUFFERED_FILE_IO;
++#ifndef __APPLE__
+     profile.external_memory_support_count = 2;
+     profile.external_memory_support[0] = (amdf_external_memory_support_t){
+         .type = AMDF_EXTERNAL_MEMORY_TYPE_DMA_BUF_FD,
+@@ -343,6 +357,7 @@ amdf_status_t amdf_gpu_kfd_query_memory_profile(
+             AMDF_LINUX_DMA_BUF_DIRECT_HOST_PROVENANCE;
+     profile.external_memory_support[1].flags &=
+         ~AMDF_EXTERNAL_MEMORY_SUPPORT_FLAG_FOREIGN_API;
++#endif
+     // Control allocations request UC on GMC9/11/12. Aligned control-word
+     // loads/stores do not use PCIe AtomicOps transactions. Only read-modify-
+     // write operations require the corresponding native CPU route width.
+@@ -378,8 +393,12 @@ amdf_status_t amdf_gpu_kfd_query_memory_profile(
+     if ((topology->memory_features &
+          AMDF_GPU_DEVICE_FEATURE_HOST_VISIBLE_LOCAL_MEMORY) != 0) {
+       profile.roles |= AMDF_MEMORY_PROFILE_ROLE_HOST_MAP;
++#ifdef __APPLE__
++      profile.supported_flags |= AMDF_MEMORY_FLAG_HOST_VISIBLE;
++#else
+       profile.supported_flags |= AMDF_MEMORY_FLAG_HOST_VISIBLE |
+                                  AMDF_MEMORY_FLAG_HOST_ADDRESS_IDENTITY;
++#endif
+     }
+     profile.guaranteed_device_access = AMDF_MEMORY_ACCESS_READ;
+     profile.supported_device_access = AMDF_MEMORY_ACCESS_READ |
+@@ -400,6 +419,7 @@ amdf_status_t amdf_gpu_kfd_query_memory_profile(
+     if (amdf_gpu_kfd_supports_legacy_sdma_visibility(topology)) {
+       profile.visibility.describe_site = amdf_gpu_kfd_sdma_local_describe_site;
+     }
++#ifndef __APPLE__
+   } else if (native_lifetime == AMDF_NATIVE_LIFETIME_PROCESS &&
+              memory_profile_ordinal == ordinal++) {
+     profile.memory_class = AMDF_MEMORY_CLASS_SYSTEM;
+@@ -420,6 +440,10 @@ amdf_status_t amdf_gpu_kfd_query_memory_profile(
+     profile.registration = registration;
+     profile.host_mapping = host_mapping;
+     profile.host_mapping.features |= AMDF_HOST_MAPPING_FEATURE_ATOMIC_ACCESS;
++#else
++    (void)native_lifetime;
++    (void)registration;
++#endif
+   } else {
+     // Foreign host DMA-BUF imports create separate KFD residency and render
+     // alias objects. Both charge the full payload against the GTT limit, so
+diff --git a/libamdf/src/gpu/umd/kfd/memory_reservation.c b/libamdf/src/gpu/umd/kfd/memory_reservation.c
+index 75406a52..4b539b1c 100644
+--- a/libamdf/src/gpu/umd/kfd/memory_reservation.c
++++ b/libamdf/src/gpu/umd/kfd/memory_reservation.c
+@@ -9,7 +9,9 @@
+ 
+ #include <drm/amdgpu_drm.h>
+ #include <drm/drm.h>
++#if !defined(__APPLE__) && (defined(__x86_64__) || defined(_M_X64))
+ #include <emmintrin.h>
++#endif
+ #include <linux/kfd_ioctl.h>
+ #include <linux/sync_file.h>
+ #include <stdlib.h>
+@@ -324,7 +326,11 @@ static amdf_status_t amdf_gpu_kfd_reservation_prepare_target(
+   if (amdf_status_is_ok(status)) {
+     target->transport_address = result.device_address;
+     memset(result.host_pointer, 0, device->page_size);
++#if !defined(__APPLE__) && (defined(__x86_64__) || defined(_M_X64))
+     _mm_mfence();
++#else
++    __atomic_thread_fence(__ATOMIC_SEQ_CST);
++#endif
+     status = amdf_gpu_kfd_buffer_prepare_gem(target->transport,
+                                              device->render_descriptor,
+                                              &target->transport_handle);
+diff --git a/libamdf/src/gpu/umd/kfd/target/BUILD.bazel b/libamdf/src/gpu/umd/kfd/target/BUILD.bazel
+index 3745431d..64bfc404 100644
+--- a/libamdf/src/gpu/umd/kfd/target/BUILD.bazel
++++ b/libamdf/src/gpu/umd/kfd/target/BUILD.bazel
+@@ -12,10 +12,11 @@ package(
+     licenses = ["notice"],
+ )
+ 
+-KFD_COMPATIBILITY = [
+-    "@platforms//os:linux",
+-    "@platforms//cpu:x86_64",
+-]
++KFD_COMPATIBILITY = select({
++    "@platforms//os:linux": ["@platforms//cpu:x86_64"],
++    "@platforms//os:macos": ["@platforms//cpu:arm64"],
++    "//conditions:default": ["@platforms//:incompatible"],
++})
+ 
+ amdf_cc_library(
+     name = "compute_storage",
+diff --git a/libamdf/src/gpu/umd/kfd/target/aql_queue.c b/libamdf/src/gpu/umd/kfd/target/aql_queue.c
+index c93062e7..cb5b2e53 100644
+--- a/libamdf/src/gpu/umd/kfd/target/aql_queue.c
++++ b/libamdf/src/gpu/umd/kfd/target/aql_queue.c
+@@ -17,7 +17,8 @@ bool amdf_gpu_kfd_aql_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+   const uint32_t xcc_count = properties->topology.xcc_count;
+   const uint32_t shader_engine_count =
+       properties->topology.shader_engine_count_per_xcc;
+-  if (page_size != 4096 || cache_line_size != 64 || xcc_count == 0 ||
++  if (page_size < 4096 || (page_size & (page_size - 1)) != 0 ||
++      (cache_line_size != 64 && cache_line_size != 128) || xcc_count == 0 ||
+       shader_engine_count == 0 || topology->compute_queue_count == 0 ||
+       (properties->compute.wavefront_size != 32 &&
+        properties->compute.wavefront_size != 64) ||
+@@ -120,12 +121,12 @@ bool amdf_gpu_kfd_aql_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+               .priority_capabilities = AMDF_QUEUE_PRIORITY_CAPABILITY_LOW |
+                                        AMDF_QUEUE_PRIORITY_CAPABILITY_NORMAL |
+                                        AMDF_QUEUE_PRIORITY_CAPABILITY_HIGH,
+-              .minimum_ring_byte_length = 4096,
++              .minimum_ring_byte_length = page_size,
+               .maximum_ring_byte_length = UINT64_C(1) << 31,
+-              .ring_byte_length_alignment = 4096,
++              .ring_byte_length_alignment = page_size,
+           },
+       .native_queue_type = KFD_IOC_QUEUE_TYPE_COMPUTE_AQL,
+-      .ring = {.storage = host_page, .primary_byte_length = 4096},
++      .ring = {.storage = host_page, .primary_byte_length = page_size},
+       .control =
+           {
+               .storage = host_page,
+@@ -171,7 +172,8 @@ bool amdf_gpu_kfd_aql_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+               .inactive_signal_byte_offset = 256,
+           },
+       .retirement = {.flush_trigger_storage = host_page},
+-      .doorbell = {.mapping_byte_length = 8192, .bit_count = 64},
++      .doorbell = {.mapping_byte_length = page_size > 8192 ? page_size : 8192,
++                   .bit_count = 64},
+   };
+   plan.control.storage.native_flags |= KFD_IOC_ALLOC_MEM_FLAGS_UNCACHED;
+   plan.retirement.flush_trigger_storage.host_access =
+diff --git a/libamdf/src/gpu/umd/kfd/target/compute_storage.c b/libamdf/src/gpu/umd/kfd/target/compute_storage.c
+index afea85a2..1e013df7 100644
+--- a/libamdf/src/gpu/umd/kfd/target/compute_storage.c
++++ b/libamdf/src/gpu/umd/kfd/target/compute_storage.c
+@@ -14,8 +14,8 @@ bool amdf_gpu_kfd_compute_storage_plan(
+     amdf_gpu_kfd_compute_storage_plan_t* out_plan) {
+   const amdf_gpu_endpoint_properties_t* properties = &topology->properties;
+   const uint32_t xcc_count = properties->topology.xcc_count;
+-  if (page_size != 4096 || xcc_count == 0 ||
+-      properties->compute.compute_unit_count == 0 ||
++  if (page_size < 4096 || (page_size & (page_size - 1)) != 0 ||
++      xcc_count == 0 || properties->compute.compute_unit_count == 0 ||
+       properties->compute.compute_unit_count % xcc_count != 0) {
+     return false;
+   }
+@@ -94,8 +94,8 @@ bool amdf_gpu_kfd_compute_storage_plan(
+       ((saved_wave_count * 32 + 63) & ~UINT64_C(63)) * xcc_count;
+   if (context_byte_length == 0 || control_stack_byte_length == 0 ||
+       control_stack_byte_length > context_byte_length ||
+-      control_stack_byte_length % page_size != 0 ||
+-      context_byte_length % page_size != 0 ||
++      control_stack_byte_length % 4096 != 0 ||
++      context_byte_length % 4096 != 0 ||
+       context_byte_length > UINT32_MAX / xcc_count ||
+       debug_byte_length > UINT32_MAX) {
+     return false;
+@@ -128,7 +128,7 @@ bool amdf_gpu_kfd_compute_storage_plan(
+         .native_flags = KFD_IOC_ALLOC_MEM_FLAGS_VRAM |
+                         AMDF_GPU_KFD_ALLOC_MEM_FLAGS_WRITABLE |
+                         KFD_IOC_ALLOC_MEM_FLAGS_EXECUTABLE,
+-        .byte_length = 4096,
++        .byte_length = page_size,
+         .alignment = page_size,
+         .host_access = AMDF_GPU_KFD_BUFFER_HOST_ACCESS_NONE,
+     };
+diff --git a/libamdf/src/gpu/umd/kfd/target/pm4_queue.c b/libamdf/src/gpu/umd/kfd/target/pm4_queue.c
+index a1d088bd..87ab494e 100644
+--- a/libamdf/src/gpu/umd/kfd/target/pm4_queue.c
++++ b/libamdf/src/gpu/umd/kfd/target/pm4_queue.c
+@@ -17,7 +17,8 @@ enum {
+ static bool amdf_gpu_kfd_pm4_queue_is_supported(
+     const amdf_gpu_kfd_topology_t* topology, size_t page_size,
+     uint32_t cache_line_size) {
+-  if (topology == NULL || page_size != AMDF_GPU_KFD_PM4_PAGE_SIZE ||
++  if (topology == NULL || page_size < AMDF_GPU_KFD_PM4_PAGE_SIZE ||
++      (page_size & (page_size - 1)) != 0 ||
+       cache_line_size < sizeof(uint64_t) ||
+       (cache_line_size & (cache_line_size - 1)) != 0 ||
+       cache_line_size > page_size / 3 ||
+@@ -36,7 +37,7 @@ static bool amdf_gpu_kfd_pm4_queue_is_supported(
+ 
+ static amdf_gpu_queue_family_properties_t
+ amdf_gpu_kfd_pm4_queue_family_properties(
+-    const amdf_gpu_kfd_topology_t* topology) {
++    const amdf_gpu_kfd_topology_t* topology, size_t page_size) {
+   amdf_queue_format_features_t format_features =
+       AMDF_GPU_PM4_FORMAT_FEATURE_ACQUIRE_MEM_GCR;
+   if (topology->properties.topology.xcc_count == 1 &&
+@@ -73,9 +74,9 @@ amdf_gpu_kfd_pm4_queue_family_properties(
+       .priority_capabilities = AMDF_QUEUE_PRIORITY_CAPABILITY_LOW |
+                                AMDF_QUEUE_PRIORITY_CAPABILITY_NORMAL |
+                                AMDF_QUEUE_PRIORITY_CAPABILITY_HIGH,
+-      .minimum_ring_byte_length = AMDF_GPU_KFD_PM4_RING_BYTE_LENGTH,
++      .minimum_ring_byte_length = page_size,
+       .maximum_ring_byte_length = UINT64_C(1) << 31,
+-      .ring_byte_length_alignment = AMDF_GPU_KFD_PM4_RING_BYTE_LENGTH,
++      .ring_byte_length_alignment = page_size,
+   };
+ }
+ 
+@@ -95,18 +96,18 @@ bool amdf_gpu_kfd_pm4_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+       KFD_IOC_ALLOC_MEM_FLAGS_GTT | AMDF_GPU_KFD_ALLOC_MEM_FLAGS_WRITABLE |
+       KFD_IOC_ALLOC_MEM_FLAGS_EXECUTABLE | KFD_IOC_ALLOC_MEM_FLAGS_COHERENT;
+   const amdf_gpu_kfd_user_queue_plan_t plan = {
+-      .family = amdf_gpu_kfd_pm4_queue_family_properties(topology),
++      .family = amdf_gpu_kfd_pm4_queue_family_properties(topology, page_size),
+       .native_queue_type = KFD_IOC_QUEUE_TYPE_COMPUTE,
+       .ring =
+           {
+               .storage =
+                   {
+                       .native_flags = host_storage_flags,
+-                      .byte_length = AMDF_GPU_KFD_PM4_RING_BYTE_LENGTH,
+-                      .alignment = AMDF_GPU_KFD_PM4_PAGE_SIZE,
++                      .byte_length = page_size,
++                      .alignment = page_size,
+                       .host_access = AMDF_GPU_KFD_BUFFER_HOST_ACCESS_MAPPED,
+                   },
+-              .primary_byte_length = AMDF_GPU_KFD_PM4_RING_BYTE_LENGTH,
++              .primary_byte_length = page_size,
+           },
+       .control =
+           {
+@@ -114,8 +115,8 @@ bool amdf_gpu_kfd_pm4_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+                   {
+                       .native_flags =
+                           host_storage_flags | KFD_IOC_ALLOC_MEM_FLAGS_UNCACHED,
+-                      .byte_length = AMDF_GPU_KFD_PM4_PAGE_SIZE,
+-                      .alignment = AMDF_GPU_KFD_PM4_PAGE_SIZE,
++                      .byte_length = page_size,
++                      .alignment = page_size,
+                       .host_access = AMDF_GPU_KFD_BUFFER_HOST_ACCESS_MAPPED,
+                   },
+               .read_index_byte_offset = 0,
+@@ -123,7 +124,7 @@ bool amdf_gpu_kfd_pm4_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+               .error_payload_byte_offset = 2u * cache_line_size,
+               .error_payload_byte_length = sizeof(uint64_t),
+               .index_bit_count = 64,
+-              .read_index_mask = AMDF_GPU_KFD_PM4_RING_BYTE_LENGTH / 4 - 1,
++              .read_index_mask = page_size / 4 - 1,
+           },
+       .compute = compute,
+       .retirement =
+@@ -133,15 +134,17 @@ bool amdf_gpu_kfd_pm4_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+                       .native_flags = KFD_IOC_ALLOC_MEM_FLAGS_GTT |
+                                       AMDF_GPU_KFD_ALLOC_MEM_FLAGS_WRITABLE |
+                                       KFD_IOC_ALLOC_MEM_FLAGS_COHERENT,
+-                      .byte_length = AMDF_GPU_KFD_PM4_PAGE_SIZE,
+-                      .alignment = AMDF_GPU_KFD_PM4_PAGE_SIZE,
++                      .byte_length = page_size,
++                      .alignment = page_size,
+                       .host_access = AMDF_GPU_KFD_BUFFER_HOST_ACCESS_NONE,
+                   },
+           },
+       .doorbell =
+           {
+               .mapping_byte_length =
+-                  AMDF_GPU_KFD_PM4_DOORBELL_MAPPING_BYTE_LENGTH,
++                  page_size > AMDF_GPU_KFD_PM4_DOORBELL_MAPPING_BYTE_LENGTH
++                      ? page_size
++                      : AMDF_GPU_KFD_PM4_DOORBELL_MAPPING_BYTE_LENGTH,
+               .bit_count = 64,
+           },
+   };
+diff --git a/libamdf/src/gpu/umd/kfd/target/sdma_queue.c b/libamdf/src/gpu/umd/kfd/target/sdma_queue.c
+index 589f87ff..a748b5e1 100644
+--- a/libamdf/src/gpu/umd/kfd/target/sdma_queue.c
++++ b/libamdf/src/gpu/umd/kfd/target/sdma_queue.c
+@@ -63,7 +63,8 @@ bool amdf_gpu_kfd_sdma_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+   if (topology == NULL ||
+       !amdf_gpu_kfd_sdma_format_features(&topology->sdma.ip,
+                                          &format_features) ||
+-      page_size != AMDF_GPU_KFD_SDMA_PAGE_SIZE ||
++      page_size < AMDF_GPU_KFD_SDMA_PAGE_SIZE ||
++      (page_size & (page_size - 1)) != 0 ||
+       cache_line_size < sizeof(uint64_t) ||
+       (cache_line_size & (cache_line_size - 1)) != 0 ||
+       cache_line_size > page_size / 2 || topology->sdma.engine_count == 0 ||
+@@ -99,9 +100,9 @@ bool amdf_gpu_kfd_sdma_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+               .priority_capabilities = AMDF_QUEUE_PRIORITY_CAPABILITY_LOW |
+                                        AMDF_QUEUE_PRIORITY_CAPABILITY_NORMAL |
+                                        AMDF_QUEUE_PRIORITY_CAPABILITY_HIGH,
+-              .minimum_ring_byte_length = AMDF_GPU_KFD_SDMA_RING_BYTE_LENGTH,
++              .minimum_ring_byte_length = page_size,
+               .maximum_ring_byte_length = UINT64_C(1) << 31,
+-              .ring_byte_length_alignment = AMDF_GPU_KFD_SDMA_RING_BYTE_LENGTH,
++              .ring_byte_length_alignment = page_size,
+           },
+       .native_queue_type = KFD_IOC_QUEUE_TYPE_SDMA,
+       .ring =
+@@ -109,11 +110,11 @@ bool amdf_gpu_kfd_sdma_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+               .storage =
+                   {
+                       .native_flags = host_storage_flags,
+-                      .byte_length = AMDF_GPU_KFD_SDMA_RING_BYTE_LENGTH,
+-                      .alignment = AMDF_GPU_KFD_SDMA_PAGE_SIZE,
++                      .byte_length = page_size,
++                      .alignment = page_size,
+                       .host_access = AMDF_GPU_KFD_BUFFER_HOST_ACCESS_MAPPED,
+                   },
+-              .primary_byte_length = AMDF_GPU_KFD_SDMA_RING_BYTE_LENGTH,
++              .primary_byte_length = page_size,
+           },
+       .control =
+           {
+@@ -121,8 +122,8 @@ bool amdf_gpu_kfd_sdma_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+                   {
+                       .native_flags =
+                           host_storage_flags | KFD_IOC_ALLOC_MEM_FLAGS_UNCACHED,
+-                      .byte_length = AMDF_GPU_KFD_SDMA_PAGE_SIZE,
+-                      .alignment = AMDF_GPU_KFD_SDMA_PAGE_SIZE,
++                      .byte_length = page_size,
++                      .alignment = page_size,
+                       .host_access = AMDF_GPU_KFD_BUFFER_HOST_ACCESS_MAPPED,
+                   },
+               .read_index_byte_offset = 0,
+@@ -137,15 +138,17 @@ bool amdf_gpu_kfd_sdma_queue_plan(const amdf_gpu_kfd_topology_t* topology,
+                       .native_flags = KFD_IOC_ALLOC_MEM_FLAGS_GTT |
+                                       AMDF_GPU_KFD_ALLOC_MEM_FLAGS_WRITABLE |
+                                       KFD_IOC_ALLOC_MEM_FLAGS_COHERENT,
+-                      .byte_length = AMDF_GPU_KFD_SDMA_PAGE_SIZE,
+-                      .alignment = AMDF_GPU_KFD_SDMA_PAGE_SIZE,
++                      .byte_length = page_size,
++                      .alignment = page_size,
+                       .host_access = AMDF_GPU_KFD_BUFFER_HOST_ACCESS_NONE,
+                   },
+           },
+       .doorbell =
+           {
+               .mapping_byte_length =
+-                  AMDF_GPU_KFD_SDMA_DOORBELL_MAPPING_BYTE_LENGTH,
++                  page_size > AMDF_GPU_KFD_SDMA_DOORBELL_MAPPING_BYTE_LENGTH
++                      ? page_size
++                      : AMDF_GPU_KFD_SDMA_DOORBELL_MAPPING_BYTE_LENGTH,
+               .bit_count = 64,
+           },
+   };
+diff --git a/libamdf/src/gpu/umd/kfd/topology.c b/libamdf/src/gpu/umd/kfd/topology.c
+index 01fcb915..46d0616f 100644
+--- a/libamdf/src/gpu/umd/kfd/topology.c
++++ b/libamdf/src/gpu/umd/kfd/topology.c
+@@ -20,6 +20,227 @@
+ #include "libamdf/src/allocator.h"
+ #include "libamdf/src/platform/linux/endpoint.h"
+ #include "libamdf/src/platform/linux/file.h"
++#ifdef __APPLE__
++#include "libamdf/src/platform/macos/mlg_drm_loader.h"
++#endif
++
++// One directed native topology edge.
++typedef struct amdf_gpu_kfd_link_t {
++  // Native interconnect class, independent of the endpoint's compiler target.
++  uint32_t type;
++  // Destination KFD topology node ordinal.
++  uint32_t destination;
++  // Driver-reported reachability, coherence and atomic width flags.
++  uint32_t flags;
++} amdf_gpu_kfd_link_t;
++
++static amdf_status_t amdf_gpu_kfd_parse_node_properties(
++    char* text, const amdf_platform_endpoint_t* endpoint,
++    amdf_gpu_kfd_topology_t* topology, uint32_t* out_io_link_count,
++    bool* out_matches) {
++  enum {
++    RENDER_MINOR,
++    VENDOR_ID,
++    DEVICE_ID,
++    GFX_TARGET,
++    CAPABILITY,
++    SIMD_COUNT,
++    SIMD_PER_CU,
++    WAVES_PER_SIMD,
++    SCRATCH_SLOTS,
++    WAVE_SIZE,
++    LDS_KIB,
++    ARRAY_COUNT,
++    ARRAYS_PER_ENGINE,
++    XCC_COUNT,
++    COMPUTE_QUEUE_COUNT,
++    P2P_LINK_COUNT,
++    REQUIRED_PROPERTY_COUNT,
++    CONTEXT_SAVE_RESTORE_SIZE = REQUIRED_PROPERTY_COUNT,
++    CONTROL_STACK_SIZE,
++    SDMA_ENGINE_COUNT,
++    SDMA_XGMI_ENGINE_COUNT,
++    SDMA_QUEUE_COUNT_PER_ENGINE,
++    IO_LINK_COUNT,
++    GLOBAL_WAVE_SYNC_COUNT,
++    PROPERTY_COUNT,
++  };
++  const char* names[PROPERTY_COUNT] = {
++      "drm_render_minor",
++      "vendor_id",
++      "device_id",
++      "gfx_target_version",
++      "capability",
++      "simd_count",
++      "simd_per_cu",
++      "max_waves_per_simd",
++      "max_slots_scratch_cu",
++      "wave_front_size",
++      "lds_size_in_kb",
++      "array_count",
++      "simd_arrays_per_engine",
++      "num_xcc",
++      "num_cp_queues",
++      "p2p_links_count",
++      "cwsr_size",
++      "ctl_stack_size",
++      "num_sdma_engines",
++      "num_sdma_xgmi_engines",
++      "num_sdma_queues_per_engine",
++      "io_links_count",
++      "num_gws",
++  };
++  uint32_t values[PROPERTY_COUNT] = {0};
++  uint32_t present = 0;
++  uint64_t unique_id = 0;
++  bool unique_id_present = false;
++  char* cursor = text;
++  while (*cursor != 0) {
++    char* separator = strchr(cursor, ' ');
++    if (separator == NULL) {
++      return amdf_linux_error(EPROTO);
++    }
++    *separator = 0;
++    char* end = NULL;
++    errno = 0;
++    const unsigned long long value = strtoull(separator + 1, &end, 10);
++    if (errno || separator[1] < '0' || separator[1] > '9' ||
++        end == separator + 1 || *end != '\n') {
++      return amdf_linux_error(EPROTO);
++    }
++    if (strcmp(cursor, "unique_id") == 0) {
++      if (unique_id_present) {
++        return amdf_linux_error(EPROTO);
++      }
++      unique_id = (uint64_t)value;
++      unique_id_present = true;
++    }
++    for (uint32_t i = 0; i < PROPERTY_COUNT; ++i) {
++      if (strcmp(cursor, names[i]) != 0) {
++        continue;
++      }
++      if (value > UINT32_MAX || (present & (1u << i)) != 0) {
++        return amdf_linux_error(EPROTO);
++      }
++      values[i] = (uint32_t)value;
++      present |= 1u << i;
++      break;
++    }
++    cursor = end + 1;
++  }
++  if ((present & (1u << RENDER_MINOR)) == 0) {
++    return amdf_linux_error(EPROTO);
++  }
++  if (values[RENDER_MINOR] != (uint32_t)endpoint->info.id.words[0]) {
++    return AMDF_STATUS_OK;
++  }
++  const uint32_t required_properties = (1u << REQUIRED_PROPERTY_COUNT) - 1;
++  const uint32_t compute_storage_properties =
++      (1u << CONTEXT_SAVE_RESTORE_SIZE) | (1u << CONTROL_STACK_SIZE);
++  const uint32_t sdma_properties = (1u << SDMA_ENGINE_COUNT) |
++                                   (1u << SDMA_XGMI_ENGINE_COUNT) |
++                                   (1u << SDMA_QUEUE_COUNT_PER_ENGINE);
++  if ((present & required_properties) != required_properties ||
++      ((present & compute_storage_properties) != 0 &&
++       (present & compute_storage_properties) != compute_storage_properties) ||
++      ((present & sdma_properties) != 0 &&
++       (present & sdma_properties) != sdma_properties)) {
++    return amdf_linux_error(EPROTO);
++  }
++  if (values[VENDOR_ID] != endpoint->info.pci.vendor_id ||
++      values[DEVICE_ID] != endpoint->info.pci.device_id) {
++    return amdf_linux_error(ENODEV);
++  }
++  const uint64_t arrays_per_xcc =
++      (uint64_t)values[ARRAYS_PER_ENGINE] * values[XCC_COUNT];
++  const uint64_t maximum_waves =
++      (uint64_t)values[WAVES_PER_SIMD] * values[SIMD_PER_CU];
++  if (values[SIMD_PER_CU] == 0 ||
++      values[SIMD_COUNT] % values[SIMD_PER_CU] != 0 || arrays_per_xcc == 0 ||
++      values[ARRAY_COUNT] % arrays_per_xcc != 0 || maximum_waves > UINT32_MAX) {
++    return amdf_linux_error(EPROTO);
++  }
++  topology->properties = (amdf_gpu_endpoint_properties_t){
++      .gfx_ip =
++          {
++              .major = values[GFX_TARGET] / 10000,
++              .minor = (values[GFX_TARGET] / 100) % 100,
++              .stepping = values[GFX_TARGET] % 100,
++          },
++      .asic_revision = (values[CAPABILITY] & HSA_CAP_ASIC_REVISION_MASK) >>
++                       HSA_CAP_ASIC_REVISION_SHIFT,
++      .unique_id = unique_id,
++      .compute =
++          {
++              .wavefront_size = values[WAVE_SIZE],
++              .compute_unit_count = values[SIMD_COUNT] / values[SIMD_PER_CU],
++              .maximum_wave_count_per_compute_unit = (uint32_t)maximum_waves,
++              .maximum_scratch_wave_count_per_compute_unit =
++                  values[SCRATCH_SLOTS],
++              .local_data_share_byte_length = (uint64_t)values[LDS_KIB] * 1024,
++          },
++      .topology =
++          {
++              .xcc_count = values[XCC_COUNT],
++              .shader_engine_count_per_xcc =
++                  (uint32_t)(values[ARRAY_COUNT] / arrays_per_xcc),
++          },
++  };
++  topology->compute_queue_count = values[COMPUTE_QUEUE_COUNT];
++  topology->global_wave_sync_count = values[GLOBAL_WAVE_SYNC_COUNT];
++  topology->memory_peers.count = values[P2P_LINK_COUNT];
++  topology->sdma.engine_count = values[SDMA_ENGINE_COUNT];
++  topology->sdma.xgmi_engine_count = values[SDMA_XGMI_ENGINE_COUNT];
++  topology->sdma.queue_count_per_engine = values[SDMA_QUEUE_COUNT_PER_ENGINE];
++  topology->context_save_restore_byte_length =
++      values[CONTEXT_SAVE_RESTORE_SIZE];
++  topology->control_stack_byte_length = values[CONTROL_STACK_SIZE];
++  *out_io_link_count = values[IO_LINK_COUNT];
++  *out_matches = true;
++  return AMDF_STATUS_OK;
++}
++
++static amdf_status_t amdf_gpu_kfd_parse_link_properties(
++    char* text, uint32_t node_ordinal, amdf_gpu_kfd_link_t* out_link) {
++  const char* names[] = {"type", "node_from", "node_to", "flags"};
++  uint32_t values[4] = {0};
++  uint32_t present = 0;
++  char* cursor = text;
++  while (*cursor != 0) {
++    char* separator = strchr(cursor, ' ');
++    if (separator == NULL) {
++      return amdf_linux_error(EPROTO);
++    }
++    *separator = 0;
++    char* end = NULL;
++    errno = 0;
++    const unsigned long long value = strtoull(separator + 1, &end, 10);
++    if (errno || separator[1] < '0' || separator[1] > '9' ||
++        end == separator + 1 || *end != '\n') {
++      return amdf_linux_error(EPROTO);
++    }
++    for (uint32_t i = 0; i < 4; ++i) {
++      if (strcmp(cursor, names[i]) != 0) {
++        continue;
++      }
++      if (value > UINT32_MAX || (present & (1u << i)) != 0) {
++        return amdf_linux_error(EPROTO);
++      }
++      values[i] = (uint32_t)value;
++      present |= 1u << i;
++      break;
++    }
++    cursor = end + 1;
++  }
++  if (present != 15 || values[1] != node_ordinal) {
++    return amdf_linux_error(EPROTO);
++  }
++  *out_link = (amdf_gpu_kfd_link_t){
++      .type = values[0], .destination = values[2], .flags = values[3]};
++  return AMDF_STATUS_OK;
++}
++
++#ifndef __APPLE__
+ 
+ static amdf_status_t amdf_gpu_kfd_read_attribute(int directory,
+                                                  const char* name, char* text,
+@@ -195,210 +416,52 @@ static amdf_status_t amdf_gpu_kfd_read_sdma_device_publication(
+ // KFD installs the CWSR trap in the process context, independently of the
+ // compiler descriptor. Its read-only module parameter determines the extra
+ // SGPR reservation on the CDNA devices admitted by our compute queue plans.
+-static amdf_status_t amdf_gpu_kfd_read_scalar_register_features(
+-    const amdf_platform_endpoint_t* endpoint,
+-    amdf_gpu_kfd_topology_t* topology) {
+-  const amdf_gpu_endpoint_properties_t* properties = &topology->properties;
+-  if (properties->gfx_ip.major != 9 ||
+-      !((properties->gfx_ip.minor == 0 && properties->gfx_ip.stepping == 10) ||
+-        properties->gfx_ip.minor == 4 || properties->gfx_ip.minor == 5)) {
+-    return AMDF_STATUS_OK;
+-  }
+-  uint32_t enabled = 0;
+-  const amdf_status_t status = amdf_gpu_kfd_read_number(
+-      endpoint->instance->sysfs_descriptor,
+-      "module/amdgpu/parameters/cwsr_enable", &enabled);
+-  if (status == amdf_linux_error(ENOENT) ||
+-      status == amdf_linux_error(EACCES)) {
+-    // A restricted sysfs namespace does not remove native queue support.
+-    // It only prevents an exact answer about this optional context fact.
+-    return AMDF_STATUS_OK;
+-  }
+-  if (!amdf_status_is_ok(status)) {
+-    return status;
+-  }
+-  topology->aql_scalar_register_features =
+-      enabled ? AMDF_GPU_AQL_FORMAT_FEATURE_SGPR_TRAP_RESERVE_16
+-              : AMDF_GPU_AQL_FORMAT_FEATURE_SGPR_TRAP_RESERVE_0;
+-  return AMDF_STATUS_OK;
+-}
+-
+-// KFD topology properties are decimal name/value records. Baseline endpoint
+-// fields are mandatory, including fields for which zero is meaningful. Compute
+-// storage and SDMA groups are independently optional on older kernels, but each
+-// group must be complete when present.
+-static amdf_status_t amdf_gpu_kfd_read_node(
+-    int directory, const amdf_platform_endpoint_t* endpoint,
+-    amdf_gpu_kfd_topology_t* topology, uint32_t* out_io_link_count,
+-    bool* out_matches) {
+-  enum {
+-    RENDER_MINOR,
+-    VENDOR_ID,
+-    DEVICE_ID,
+-    GFX_TARGET,
+-    CAPABILITY,
+-    SIMD_COUNT,
+-    SIMD_PER_CU,
+-    WAVES_PER_SIMD,
+-    SCRATCH_SLOTS,
+-    WAVE_SIZE,
+-    LDS_KIB,
+-    ARRAY_COUNT,
+-    ARRAYS_PER_ENGINE,
+-    XCC_COUNT,
+-    COMPUTE_QUEUE_COUNT,
+-    P2P_LINK_COUNT,
+-    REQUIRED_PROPERTY_COUNT,
+-    CONTEXT_SAVE_RESTORE_SIZE = REQUIRED_PROPERTY_COUNT,
+-    CONTROL_STACK_SIZE,
+-    SDMA_ENGINE_COUNT,
+-    SDMA_XGMI_ENGINE_COUNT,
+-    SDMA_QUEUE_COUNT_PER_ENGINE,
+-    IO_LINK_COUNT,
+-    GLOBAL_WAVE_SYNC_COUNT,
+-    PROPERTY_COUNT,
+-  };
+-  const char* names[PROPERTY_COUNT] = {
+-      "drm_render_minor",
+-      "vendor_id",
+-      "device_id",
+-      "gfx_target_version",
+-      "capability",
+-      "simd_count",
+-      "simd_per_cu",
+-      "max_waves_per_simd",
+-      "max_slots_scratch_cu",
+-      "wave_front_size",
+-      "lds_size_in_kb",
+-      "array_count",
+-      "simd_arrays_per_engine",
+-      "num_xcc",
+-      "num_cp_queues",
+-      "p2p_links_count",
+-      "cwsr_size",
+-      "ctl_stack_size",
+-      "num_sdma_engines",
+-      "num_sdma_xgmi_engines",
+-      "num_sdma_queues_per_engine",
+-      "io_links_count",
+-      "num_gws",
+-  };
+-  uint32_t values[PROPERTY_COUNT] = {0};
+-  uint32_t present = 0;
+-  uint64_t unique_id = 0;
+-  bool unique_id_present = false;
+-  char text[8192];
+-  amdf_status_t status =
+-      amdf_gpu_kfd_read_attribute(directory, "properties", text, sizeof(text));
+-  if (!amdf_status_is_ok(status)) {
+-    return status;
+-  }
+-  char* cursor = text;
+-  while (*cursor != 0) {
+-    char* separator = strchr(cursor, ' ');
+-    if (separator == NULL) {
+-      return amdf_linux_error(EPROTO);
+-    }
+-    *separator = 0;
+-    char* end = NULL;
+-    errno = 0;
+-    const unsigned long long value = strtoull(separator + 1, &end, 10);
+-    if (errno || separator[1] < '0' || separator[1] > '9' ||
+-        end == separator + 1 || *end != '\n') {
+-      return amdf_linux_error(EPROTO);
+-    }
+-    if (strcmp(cursor, "unique_id") == 0) {
+-      if (unique_id_present) {
+-        return amdf_linux_error(EPROTO);
+-      }
+-      unique_id = (uint64_t)value;
+-      unique_id_present = true;
+-    }
+-    for (uint32_t i = 0; i < PROPERTY_COUNT; ++i) {
+-      if (strcmp(cursor, names[i]) != 0) {
+-        continue;
+-      }
+-      if (value > UINT32_MAX || (present & (1u << i)) != 0) {
+-        return amdf_linux_error(EPROTO);
+-      }
+-      values[i] = (uint32_t)value;
+-      present |= 1u << i;
+-      break;
+-    }
+-    cursor = end + 1;
+-  }
+-  if ((present & (1u << RENDER_MINOR)) == 0) {
+-    return amdf_linux_error(EPROTO);
+-  }
+-  if (values[RENDER_MINOR] != (uint32_t)endpoint->info.id.words[0]) {
+-    return AMDF_STATUS_OK;
+-  }
+-  const uint32_t required_properties = (1u << REQUIRED_PROPERTY_COUNT) - 1;
+-  const uint32_t compute_storage_properties =
+-      (1u << CONTEXT_SAVE_RESTORE_SIZE) | (1u << CONTROL_STACK_SIZE);
+-  const uint32_t sdma_properties = (1u << SDMA_ENGINE_COUNT) |
+-                                   (1u << SDMA_XGMI_ENGINE_COUNT) |
+-                                   (1u << SDMA_QUEUE_COUNT_PER_ENGINE);
+-  if ((present & required_properties) != required_properties ||
+-      ((present & compute_storage_properties) != 0 &&
+-       (present & compute_storage_properties) != compute_storage_properties) ||
+-      ((present & sdma_properties) != 0 &&
+-       (present & sdma_properties) != sdma_properties)) {
+-    return amdf_linux_error(EPROTO);
++static amdf_status_t amdf_gpu_kfd_read_scalar_register_features(
++    const amdf_platform_endpoint_t* endpoint,
++    amdf_gpu_kfd_topology_t* topology) {
++  const amdf_gpu_endpoint_properties_t* properties = &topology->properties;
++  if (properties->gfx_ip.major != 9 ||
++      !((properties->gfx_ip.minor == 0 && properties->gfx_ip.stepping == 10) ||
++        properties->gfx_ip.minor == 4 || properties->gfx_ip.minor == 5)) {
++    return AMDF_STATUS_OK;
+   }
+-  if (values[VENDOR_ID] != endpoint->info.pci.vendor_id ||
+-      values[DEVICE_ID] != endpoint->info.pci.device_id) {
+-    return amdf_linux_error(ENODEV);
++  uint32_t enabled = 0;
++  const amdf_status_t status = amdf_gpu_kfd_read_number(
++      endpoint->instance->sysfs_descriptor,
++      "module/amdgpu/parameters/cwsr_enable", &enabled);
++  if (status == amdf_linux_error(ENOENT) ||
++      status == amdf_linux_error(EACCES)) {
++    // A restricted sysfs namespace does not remove native queue support.
++    // It only prevents an exact answer about this optional context fact.
++    return AMDF_STATUS_OK;
+   }
+-  const uint64_t arrays_per_xcc =
+-      (uint64_t)values[ARRAYS_PER_ENGINE] * values[XCC_COUNT];
+-  const uint64_t maximum_waves =
+-      (uint64_t)values[WAVES_PER_SIMD] * values[SIMD_PER_CU];
+-  if (values[SIMD_PER_CU] == 0 ||
+-      values[SIMD_COUNT] % values[SIMD_PER_CU] != 0 || arrays_per_xcc == 0 ||
+-      values[ARRAY_COUNT] % arrays_per_xcc != 0 || maximum_waves > UINT32_MAX) {
+-    return amdf_linux_error(EPROTO);
++  if (!amdf_status_is_ok(status)) {
++    return status;
+   }
+-  topology->properties = (amdf_gpu_endpoint_properties_t){
+-      .gfx_ip =
+-          {
+-              .major = values[GFX_TARGET] / 10000,
+-              .minor = (values[GFX_TARGET] / 100) % 100,
+-              .stepping = values[GFX_TARGET] % 100,
+-          },
+-      .asic_revision = (values[CAPABILITY] & HSA_CAP_ASIC_REVISION_MASK) >>
+-                       HSA_CAP_ASIC_REVISION_SHIFT,
+-      .unique_id = unique_id,
+-      .compute =
+-          {
+-              .wavefront_size = values[WAVE_SIZE],
+-              .compute_unit_count = values[SIMD_COUNT] / values[SIMD_PER_CU],
+-              .maximum_wave_count_per_compute_unit = (uint32_t)maximum_waves,
+-              .maximum_scratch_wave_count_per_compute_unit =
+-                  values[SCRATCH_SLOTS],
+-              .local_data_share_byte_length = (uint64_t)values[LDS_KIB] * 1024,
+-          },
+-      .topology =
+-          {
+-              .xcc_count = values[XCC_COUNT],
+-              .shader_engine_count_per_xcc =
+-                  (uint32_t)(values[ARRAY_COUNT] / arrays_per_xcc),
+-          },
+-  };
+-  topology->compute_queue_count = values[COMPUTE_QUEUE_COUNT];
+-  topology->global_wave_sync_count = values[GLOBAL_WAVE_SYNC_COUNT];
+-  topology->memory_peers.count = values[P2P_LINK_COUNT];
+-  topology->sdma.engine_count = values[SDMA_ENGINE_COUNT];
+-  topology->sdma.xgmi_engine_count = values[SDMA_XGMI_ENGINE_COUNT];
+-  topology->sdma.queue_count_per_engine = values[SDMA_QUEUE_COUNT_PER_ENGINE];
+-  topology->context_save_restore_byte_length =
+-      values[CONTEXT_SAVE_RESTORE_SIZE];
+-  topology->control_stack_byte_length = values[CONTROL_STACK_SIZE];
+-  *out_io_link_count = values[IO_LINK_COUNT];
+-  *out_matches = true;
++  topology->aql_scalar_register_features =
++      enabled ? AMDF_GPU_AQL_FORMAT_FEATURE_SGPR_TRAP_RESERVE_16
++              : AMDF_GPU_AQL_FORMAT_FEATURE_SGPR_TRAP_RESERVE_0;
+   return AMDF_STATUS_OK;
+ }
+ 
++// KFD topology properties are decimal name/value records. Baseline endpoint
++// fields are mandatory, including fields for which zero is meaningful. Compute
++// storage and SDMA groups are independently optional on older kernels, but each
++// group must be complete when present.
++static amdf_status_t amdf_gpu_kfd_read_node(
++    int directory, const amdf_platform_endpoint_t* endpoint,
++    amdf_gpu_kfd_topology_t* topology, uint32_t* out_io_link_count,
++    bool* out_matches) {
++  char text[8192];
++  const amdf_status_t status =
++      amdf_gpu_kfd_read_attribute(directory, "properties", text, sizeof(text));
++  if (!amdf_status_is_ok(status)) {
++    return status;
++  }
++  return amdf_gpu_kfd_parse_node_properties(text, endpoint, topology,
++                                            out_io_link_count, out_matches);
++}
++
+ static amdf_status_t amdf_gpu_kfd_read_ip_version(
+     const amdf_platform_endpoint_t* endpoint, uint32_t hardware_id,
+     amdf_gpu_kfd_ip_version_t* out_version) {
+@@ -495,16 +558,6 @@ static amdf_status_t amdf_gpu_kfd_read_memory(
+   return AMDF_STATUS_OK;
+ }
+ 
+-// One directed native topology edge.
+-typedef struct amdf_gpu_kfd_link_t {
+-  // Native interconnect class, independent of the endpoint's compiler target.
+-  uint32_t type;
+-  // Destination KFD topology node ordinal.
+-  uint32_t destination;
+-  // Driver-reported reachability, coherence and atomic width flags.
+-  uint32_t flags;
+-} amdf_gpu_kfd_link_t;
+-
+ static amdf_status_t amdf_gpu_kfd_read_link(int node, uint32_t node_ordinal,
+                                             const char* directory,
+                                             uint32_t link_ordinal,
+@@ -517,42 +570,7 @@ static amdf_status_t amdf_gpu_kfd_read_link(int node, uint32_t node_ordinal,
+   if (!amdf_status_is_ok(status)) {
+     return status;
+   }
+-  const char* names[] = {"type", "node_from", "node_to", "flags"};
+-  uint32_t values[4] = {0};
+-  uint32_t present = 0;
+-  char* cursor = text;
+-  while (*cursor != 0) {
+-    char* separator = strchr(cursor, ' ');
+-    if (separator == NULL) {
+-      return amdf_linux_error(EPROTO);
+-    }
+-    *separator = 0;
+-    char* end = NULL;
+-    errno = 0;
+-    const unsigned long long value = strtoull(separator + 1, &end, 10);
+-    if (errno || separator[1] < '0' || separator[1] > '9' ||
+-        end == separator + 1 || *end != '\n') {
+-      return amdf_linux_error(EPROTO);
+-    }
+-    for (uint32_t i = 0; i < 4; ++i) {
+-      if (strcmp(cursor, names[i]) != 0) {
+-        continue;
+-      }
+-      if (value > UINT32_MAX || (present & (1u << i)) != 0) {
+-        return amdf_linux_error(EPROTO);
+-      }
+-      values[i] = (uint32_t)value;
+-      present |= 1u << i;
+-      break;
+-    }
+-    cursor = end + 1;
+-  }
+-  if (present != 15 || values[1] != node_ordinal) {
+-    return amdf_linux_error(EPROTO);
+-  }
+-  *out_link = (amdf_gpu_kfd_link_t){
+-      .type = values[0], .destination = values[2], .flags = values[3]};
+-  return AMDF_STATUS_OK;
++  return amdf_gpu_kfd_parse_link_properties(text, node_ordinal, out_link);
+ }
+ 
+ // KFD publishes an indirect peer edge only after the backing owner's BAR,
+@@ -635,6 +653,7 @@ static amdf_status_t amdf_gpu_kfd_read_host_access(
+   }
+   return status;
+ }
++#endif  // !__APPLE__
+ 
+ void amdf_gpu_kfd_topology_deinitialize(amdf_gpu_kfd_topology_t* topology,
+                                         amdf_allocator_t host_allocator) {
+@@ -744,6 +763,282 @@ amdf_gpu_kfd_topology_execution_resources(
+   };
+ }
+ 
++#ifdef __APPLE__
++static amdf_status_t amdf_macos_kfd_sysfs_read_text(uint32_t domain,
++                                                    const char* path,
++                                                    char* text,
++                                                    size_t capacity) {
++  text[0] = 0;
++  size_t full_len = 0;
++  const ssize_t length = amdf_macos_mlg_sysfs_read(domain, path, text,
++                                                   capacity - 1, 0, &full_len);
++  if (length < 0) {
++    return amdf_linux_error(errno);
++  }
++  text[length] = 0;
++  if (full_len >= capacity) {
++    return amdf_linux_error(EOVERFLOW);
++  }
++  return AMDF_STATUS_OK;
++}
++
++static amdf_status_t amdf_macos_kfd_sysfs_read_u64(uint32_t domain,
++                                                   const char* path,
++                                                   uint64_t* out_value) {
++  char text[32];
++  const amdf_status_t status =
++      amdf_macos_kfd_sysfs_read_text(domain, path, text, sizeof(text));
++  if (!amdf_status_is_ok(status)) {
++    return status;
++  }
++  char* end = NULL;
++  errno = 0;
++  const unsigned long long value = strtoull(text, &end, 10);
++  if (errno || text[0] < '0' || text[0] > '9' || end == text ||
++      (*end != 0 && (*end != '\n' || end[1] != 0))) {
++    return amdf_linux_error(EPROTO);
++  }
++  *out_value = (uint64_t)value;
++  return AMDF_STATUS_OK;
++}
++
++static amdf_status_t amdf_macos_kfd_sysfs_read_u32(uint32_t domain,
++                                                   const char* path,
++                                                   uint32_t* out_value) {
++  uint64_t value = 0;
++  const amdf_status_t status =
++      amdf_macos_kfd_sysfs_read_u64(domain, path, &value);
++  if (!amdf_status_is_ok(status)) {
++    return status;
++  }
++  if (value > UINT32_MAX) {
++    return amdf_linux_error(EPROTO);
++  }
++  *out_value = (uint32_t)value;
++  return AMDF_STATUS_OK;
++}
++
++static amdf_status_t amdf_macos_kfd_read_ip_version(
++    uint32_t hardware_id, amdf_gpu_kfd_ip_version_t* out_version) {
++  const char* attributes[] = {"major", "minor", "revision"};
++  uint32_t values[3] = {0};
++  for (uint32_t i = 0; i < 3; ++i) {
++    char path[128];
++    snprintf(path, sizeof(path), "ip_discovery/die/0/%u/0/%s", hardware_id,
++             attributes[i]);
++    const amdf_status_t status =
++        amdf_macos_kfd_sysfs_read_u32(AMDF_MLG_SYSFS_DOMAIN_DEVICE, path,
++                                      &values[i]);
++    if (status == amdf_linux_error(ENOENT)) {
++      return i == 0 ? AMDF_STATUS_OK : status;
++    }
++    if (!amdf_status_is_ok(status)) {
++      return status;
++    }
++    if (values[i] > UINT8_MAX) {
++      return amdf_linux_error(EPROTO);
++    }
++  }
++  if ((values[0] | values[1] | values[2]) != 0) {
++    *out_version = (amdf_gpu_kfd_ip_version_t){
++        .major = values[0],
++        .minor = values[1],
++        .revision = values[2],
++        .exact = true,
++    };
++  }
++  return AMDF_STATUS_OK;
++}
++
++static amdf_status_t amdf_macos_kfd_read_memory(
++    const amdf_platform_endpoint_t* endpoint,
++    amdf_gpu_kfd_topology_t* topology) {
++  uint64_t total_vram = 0;
++  uint64_t visible_vram = 0;
++  uint64_t total_gtt = 0;
++  amdf_status_t status = amdf_macos_kfd_sysfs_read_u64(
++      AMDF_MLG_SYSFS_DOMAIN_DEVICE, "mem_info_vram_total", &total_vram);
++  if (amdf_status_is_ok(status)) {
++    status = amdf_macos_kfd_sysfs_read_u64(
++        AMDF_MLG_SYSFS_DOMAIN_DEVICE, "mem_info_vis_vram_total", &visible_vram);
++  }
++  if (amdf_status_is_ok(status)) {
++    status = amdf_macos_kfd_sysfs_read_u64(
++        AMDF_MLG_SYSFS_DOMAIN_DEVICE, "mem_info_gtt_total", &total_gtt);
++  }
++  if (status == amdf_linux_error(ENOENT)) {
++    int fd = -1;
++    status = amdf_linux_endpoint_open_file(endpoint, &fd);
++    if (amdf_status_is_ok(status)) {
++      struct drm_amdgpu_memory_info mem = {0};
++      struct drm_amdgpu_info query = {
++          .return_pointer = (uintptr_t)&mem,
++          .return_size = sizeof(mem),
++          .query = AMDGPU_INFO_MEMORY,
++      };
++      if (ioctl(fd, DRM_IOCTL_AMDGPU_INFO, &query) != 0) {
++        status = amdf_linux_error(errno);
++      } else {
++        total_vram = mem.vram.total_heap_size;
++        visible_vram = mem.cpu_accessible_vram.total_heap_size;
++        total_gtt = mem.gtt.total_heap_size;
++      }
++      const amdf_status_t close_status = amdf_linux_file_close(&fd);
++      if (amdf_status_is_ok(status)) {
++        status = close_status;
++      }
++    }
++  }
++  if (!amdf_status_is_ok(status)) {
++    return status;
++  }
++  topology->vram.total_byte_length = total_vram;
++  topology->vram.visible_byte_length = visible_vram;
++  topology->gtt_byte_length = total_gtt;
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_gpu_kfd_topology_initialize(
++    const amdf_platform_endpoint_t* endpoint, amdf_allocator_t host_allocator,
++    amdf_gpu_kfd_topology_t* out_topology) {
++  uint32_t generation = 0;
++  amdf_status_t status = amdf_macos_kfd_sysfs_read_u32(
++      AMDF_MLG_SYSFS_DOMAIN_KFD, "topology/generation_id", &generation);
++  if (status == amdf_linux_error(ENOENT) ||
++      status == amdf_linux_error(ENOSYS)) {
++    return amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++  }
++  if (!amdf_status_is_ok(status)) {
++    return status;
++  }
++  char listing[4096];
++  size_t full_len = 0;
++  const ssize_t list_len = amdf_macos_mlg_sysfs_list(
++      AMDF_MLG_SYSFS_DOMAIN_KFD, "topology/nodes", listing,
++      sizeof(listing) - 1, 0, &full_len);
++  if (list_len < 0) {
++    return amdf_linux_error(errno);
++  }
++  listing[list_len] = 0;
++  amdf_gpu_kfd_topology_t topology = {0};
++  bool found = false;
++  char* line = listing;
++  while (*line != 0 && amdf_status_is_ok(status) && !found) {
++    char* nl = strchr(line, '\n');
++    if (nl != NULL) {
++      *nl = 0;
++    }
++    if (line[0] == 'd' && line[1] == ' ') {
++      const char* name = line + 2;
++      if (name[0] != 0 && strspn(name, "0123456789") == strlen(name)) {
++        char path[128];
++        snprintf(path, sizeof(path), "topology/nodes/%s/gpu_id", name);
++        uint32_t gpu_id = 0;
++        status = amdf_macos_kfd_sysfs_read_u32(AMDF_MLG_SYSFS_DOMAIN_KFD, path,
++                                               &gpu_id);
++        if (amdf_status_is_ok(status) && gpu_id != 0) {
++          char props_path[128];
++          snprintf(props_path, sizeof(props_path),
++                   "topology/nodes/%s/properties", name);
++          char props[8192];
++          status = amdf_macos_kfd_sysfs_read_text(AMDF_MLG_SYSFS_DOMAIN_KFD,
++                                                  props_path, props,
++                                                  sizeof(props));
++          uint32_t io_link_count = 0;
++          if (amdf_status_is_ok(status)) {
++            status = amdf_gpu_kfd_parse_node_properties(
++                props, endpoint, &topology, &io_link_count, &found);
++          }
++          if (amdf_status_is_ok(status) && found) {
++            topology.gpu_id = gpu_id;
++            const uint32_t node_ordinal = (uint32_t)strtoul(name, NULL, 10);
++            topology.memory_peers.count = 0;
++            uint32_t cpu_link_count = 0;
++            bool supports_32 = true;
++            bool supports_64 = true;
++            bool host_cached_vram = false;
++            for (uint32_t i = 0;
++                 amdf_status_is_ok(status) && i < io_link_count; ++i) {
++              char link_path[128];
++              snprintf(link_path, sizeof(link_path),
++                       "topology/nodes/%s/io_links/%u/properties", name, i);
++              char link_text[2048];
++              status = amdf_macos_kfd_sysfs_read_text(AMDF_MLG_SYSFS_DOMAIN_KFD,
++                                                      link_path, link_text,
++                                                      sizeof(link_text));
++              amdf_gpu_kfd_link_t link = {0};
++              if (amdf_status_is_ok(status)) {
++                status = amdf_gpu_kfd_parse_link_properties(
++                    link_text, node_ordinal, &link);
++              }
++              uint32_t dest_gpu_id = 0;
++              if (amdf_status_is_ok(status)) {
++                char dest_path[128];
++                snprintf(dest_path, sizeof(dest_path),
++                         "topology/nodes/%u/gpu_id", link.destination);
++                status = amdf_macos_kfd_sysfs_read_u32(
++                    AMDF_MLG_SYSFS_DOMAIN_KFD, dest_path, &dest_gpu_id);
++              }
++              if (amdf_status_is_ok(status) && dest_gpu_id == 0) {
++                ++cpu_link_count;
++                host_cached_vram |=
++                    link.type == HSA_IOLINK_TYPE_XGMI &&
++                    (link.flags & HSA_IOLINK_FLAGS_ENABLED) != 0;
++                supports_32 &=
++                    (link.flags & (HSA_IOLINK_FLAGS_ENABLED |
++                                   HSA_IOLINK_FLAGS_NO_ATOMICS_32_BIT)) ==
++                    HSA_IOLINK_FLAGS_ENABLED;
++                supports_64 &=
++                    (link.flags & (HSA_IOLINK_FLAGS_ENABLED |
++                                   HSA_IOLINK_FLAGS_NO_ATOMICS_64_BIT)) ==
++                    HSA_IOLINK_FLAGS_ENABLED;
++              }
++            }
++            if (amdf_status_is_ok(status)) {
++              topology.host_atomics.supports_32 =
++                  cpu_link_count != 0 && supports_32;
++              topology.host_atomics.supports_64 =
++                  cpu_link_count != 0 && supports_64;
++              topology.vram.host_cached = host_cached_vram;
++            }
++          }
++        }
++      }
++    }
++    line = nl != NULL ? nl + 1 : line + strlen(line);
++  }
++  if (amdf_status_is_ok(status) && found) {
++    status = amdf_macos_kfd_read_ip_version(11, &topology.gc_ip);
++  }
++  if (amdf_status_is_ok(status) && found &&
++      (topology.sdma.engine_count != 0 ||
++       topology.sdma.xgmi_engine_count != 0)) {
++    status = amdf_macos_kfd_read_ip_version(42, &topology.sdma.ip);
++  }
++  if (amdf_status_is_ok(status) && found) {
++    status = amdf_macos_kfd_read_memory(endpoint, &topology);
++  }
++  if (amdf_status_is_ok(status)) {
++    uint32_t final_generation = 0;
++    status = amdf_macos_kfd_sysfs_read_u32(
++        AMDF_MLG_SYSFS_DOMAIN_KFD, "topology/generation_id", &final_generation);
++    if (amdf_status_is_ok(status) && final_generation != generation) {
++      status = amdf_linux_error(EAGAIN);
++    }
++  }
++  if (amdf_status_is_ok(status) && !found) {
++    status = amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++  }
++  if (amdf_status_is_ok(status)) {
++    topology.properties.execution_resources =
++        amdf_gpu_kfd_topology_execution_resources(&topology);
++    *out_topology = topology;
++  } else {
++    amdf_gpu_kfd_topology_deinitialize(&topology, host_allocator);
++  }
++  return status;
++}
++#else
+ amdf_status_t amdf_gpu_kfd_topology_initialize(
+     const amdf_platform_endpoint_t* endpoint, amdf_allocator_t host_allocator,
+     amdf_gpu_kfd_topology_t* out_topology) {
+@@ -882,3 +1177,4 @@ amdf_status_t amdf_gpu_kfd_topology_initialize(
+   }
+   return status;
+ }
++#endif  // __APPLE__
+diff --git a/libamdf/src/gpu/umd/kfd/user_queue.c b/libamdf/src/gpu/umd/kfd/user_queue.c
+index 157def74..8d722920 100644
+--- a/libamdf/src/gpu/umd/kfd/user_queue.c
++++ b/libamdf/src/gpu/umd/kfd/user_queue.c
+@@ -378,8 +378,12 @@ static bool amdf_gpu_kfd_user_queue_select_plan(
+               header_commit ? AMDF_CACHE_TRANSITION_EXECUTOR_HOST_DIRECT
+                             : AMDF_CACHE_TRANSITION_EXECUTOR_HOST_API;
+           out_plan->ring.host_publish_fence =
++#ifdef __APPLE__
++              AMDF_HOST_CACHE_FENCE_NONE;
++#else
+               header_commit ? AMDF_HOST_CACHE_FENCE_X86_SFENCE
+                             : AMDF_HOST_CACHE_FENCE_NONE;
++#endif
+         }
+       }
+       if (create_info->ring_byte_length != 0) {
+diff --git a/libamdf/src/gpu/umd/kfd/vm.c b/libamdf/src/gpu/umd/kfd/vm.c
+index a8aad071..93f5e4d9 100644
+--- a/libamdf/src/gpu/umd/kfd/vm.c
++++ b/libamdf/src/gpu/umd/kfd/vm.c
+@@ -9,7 +9,9 @@
+ 
+ #include <drm/amdgpu_drm.h>
+ #include <drm/drm.h>
++#if !defined(__APPLE__) && (defined(__x86_64__) || defined(_M_X64))
+ #include <emmintrin.h>
++#endif
+ #include <linux/kfd_ioctl.h>
+ #include <string.h>
+ #include <sys/ioctl.h>
+@@ -21,8 +23,14 @@ static amdf_status_t amdf_gpu_kfd_vm_ioctl(void* user_data, int descriptor,
+                                            unsigned long request,
+                                            void* arguments) {
+   (void)user_data;
++#ifdef __APPLE__
++  return amdf_macos_mlg_ioctl(descriptor, request, arguments) == 0
++             ? AMDF_STATUS_OK
++             : amdf_linux_error(errno);
++#else
+   return ioctl(descriptor, request, arguments) == 0 ? AMDF_STATUS_OK
+                                                     : amdf_linux_error(errno);
++#endif
+ }
+ 
+ static amdf_status_t amdf_gpu_kfd_vm_map(void* user_data, int descriptor,
+@@ -30,8 +38,14 @@ static amdf_status_t amdf_gpu_kfd_vm_map(void* user_data, int descriptor,
+                                          size_t byte_length,
+                                          void** out_mapping) {
+   (void)user_data;
++#ifdef __APPLE__
++  void* mapping =
++      amdf_macos_mlg_mmap(NULL, byte_length, PROT_READ | PROT_WRITE, MAP_SHARED,
++                          descriptor, (off_t)byte_offset);
++#else
+   void* mapping = mmap(NULL, byte_length, PROT_READ | PROT_WRITE, MAP_SHARED,
+                        descriptor, (off_t)byte_offset);
++#endif
+   if (mapping == MAP_FAILED) {
+     return amdf_linux_error(errno);
+   }
+@@ -42,8 +56,14 @@ static amdf_status_t amdf_gpu_kfd_vm_map(void* user_data, int descriptor,
+ static amdf_status_t amdf_gpu_kfd_vm_unmap(void* user_data, void* mapping,
+                                            size_t byte_length) {
+   (void)user_data;
++#ifdef __APPLE__
++  return amdf_macos_mlg_munmap(mapping, byte_length) == 0
++             ? AMDF_STATUS_OK
++             : amdf_linux_error(errno);
++#else
+   return munmap(mapping, byte_length) == 0 ? AMDF_STATUS_OK
+                                            : amdf_linux_error(errno);
++#endif
+ }
+ 
+ static const amdf_gpu_kfd_vm_native_api_t amdf_gpu_kfd_vm_native_api = {
+@@ -174,7 +194,11 @@ amdf_status_t amdf_gpu_kfd_vm_acquire(
+   }
+   memset(bootstrap->mapping.pointer, 0, page_size);
+   // The GTT view is coherent; publish the complete IB before native submission.
++#if !defined(__APPLE__) && (defined(__x86_64__) || defined(_M_X64))
+   _mm_mfence();
++#else
++  __atomic_thread_fence(__ATOMIC_SEQ_CST);
++#endif
+   struct drm_amdgpu_gem_va map = {
+       .handle = bootstrap->buffer_handle,
+       .operation = AMDGPU_VA_OP_MAP,
+diff --git a/libamdf/src/gpu/umd/native_macos.c b/libamdf/src/gpu/umd/native_macos.c
+new file mode 100644
+index 00000000..5d8f52cb
+--- /dev/null
++++ b/libamdf/src/gpu/umd/native_macos.c
+@@ -0,0 +1,14 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/gpu/umd/kfd/api.h"
++#include "libamdf/src/gpu/umd/native.h"
++
++const amdf_gpu_umd_api_t* amdf_gpu_umd_api_for_endpoint(
++    const amdf_platform_endpoint_t* endpoint) {
++  (void)endpoint;
++  return &amdf_gpu_kfd_api;
++}
+diff --git a/libamdf/src/platform/BUILD.bazel b/libamdf/src/platform/BUILD.bazel
+index 5fb2f441..9dc6de33 100644
+--- a/libamdf/src/platform/BUILD.bazel
++++ b/libamdf/src/platform/BUILD.bazel
+@@ -35,12 +35,14 @@ amdf_cc_library(
+     name = "native_host_export",
+     target_compatible_with = select({
+         "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
+         "@platforms//os:windows": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+     visibility = ["//libamdf/src:__pkg__"],
+     deps = select({
+         "@platforms//os:linux": ["//libamdf/src/platform/linux:host_export"],
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:host_export"],
+         "@platforms//os:windows": ["//libamdf/src/platform/windows:host_export"],
+         "//conditions:default": [],
+     }),
+@@ -62,12 +64,14 @@ amdf_cc_library(
+     name = "native_host_reservation",
+     target_compatible_with = select({
+         "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
+         "@platforms//os:windows": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+     visibility = ["//libamdf/src:__pkg__"],
+     deps = select({
+         "@platforms//os:linux": ["//libamdf/src/platform/linux:host_reservation"],
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:host_reservation"],
+         "@platforms//os:windows": ["//libamdf/src/platform/windows:host_reservation"],
+         "//conditions:default": [],
+     }),
+@@ -77,6 +81,7 @@ amdf_cc_library(
+     name = "native_host_memory",
+     target_compatible_with = select({
+         "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
+         "@platforms//os:windows": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+@@ -87,6 +92,7 @@ amdf_cc_library(
+     ],
+     deps = select({
+         "@platforms//os:linux": ["//libamdf/src/platform/linux:host_memory"],
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:host_memory"],
+         "@platforms//os:windows": ["//libamdf/src/platform/windows:host_memory"],
+         "//conditions:default": [],
+     }),
+@@ -102,12 +108,14 @@ amdf_cc_library(
+     name = "native_observation",
+     target_compatible_with = select({
+         "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
+         "@platforms//os:windows": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+     visibility = ["//libamdf/src:__subpackages__"],
+     deps = select({
+         "@platforms//os:linux": ["//libamdf/src/platform/linux:observation"],
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:observation"],
+         "@platforms//os:windows": ["//libamdf/src/platform/windows:observation"],
+         "//conditions:default": [],
+     }),
+@@ -129,12 +137,14 @@ amdf_cc_library(
+     name = "native_instance",
+     target_compatible_with = select({
+         "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
+         "@platforms//os:windows": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+     visibility = ["//libamdf/src:__pkg__"],
+     deps = select({
+         "@platforms//os:linux": ["//libamdf/src/platform/linux:instance"],
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:instance"],
+         "@platforms//os:windows": ["//libamdf/src/platform/windows:instance"],
+         "//conditions:default": [],
+     }),
+@@ -144,12 +154,14 @@ amdf_cc_library(
+     name = "native_wait",
+     target_compatible_with = select({
+         "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
+         "@platforms//os:windows": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+     visibility = ["//libamdf/src:__pkg__"],
+     deps = select({
+         "@platforms//os:linux": ["//libamdf/src/platform/linux:wait"],
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:wait"],
+         "@platforms//os:windows": ["//libamdf/src/platform/windows:wait"],
+         "//conditions:default": [],
+     }),
+diff --git a/libamdf/src/platform/linux/BUILD.bazel b/libamdf/src/platform/linux/BUILD.bazel
+index 5cf49298..5cd3205f 100644
+--- a/libamdf/src/platform/linux/BUILD.bazel
++++ b/libamdf/src/platform/linux/BUILD.bazel
+@@ -14,15 +14,29 @@ package(
+     licenses = ["notice"],
+ )
+ 
++amdf_cc_library(
++    name = "host_cache_hdrs",
++    hdrs = ["host_cache.h"],
++    visibility = ["//libamdf/src/platform/macos:__pkg__"],
++)
++
+ amdf_cc_library(
+     name = "host_cache",
+-    srcs = ["host_cache_x86_64.c"],
++    srcs = select({
++        "@platforms//os:linux": ["host_cache_x86_64.c"],
++        "//conditions:default": [],
++    }),
+     hdrs = ["host_cache.h"],
+-    target_compatible_with = [
+-        "@platforms//os:linux",
+-        "@platforms//cpu:x86_64",
+-    ],
++    target_compatible_with = select({
++        "@platforms//os:macos": [],
++        "@platforms//os:linux": ["@platforms//cpu:x86_64"],
++        "//conditions:default": ["@platforms//:incompatible"],
++    }),
+     visibility = ["//libamdf/src:__subpackages__"],
++    deps = select({
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:host_cache"],
++        "//conditions:default": [],
++    }),
+ )
+ 
+ amdf_cc_library(
+@@ -59,8 +73,16 @@ amdf_cc_library(
+ amdf_cc_library(
+     name = "file",
+     hdrs = ["file.h"],
+-    target_compatible_with = ["@platforms//os:linux"],
++    target_compatible_with = select({
++        "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
++        "//conditions:default": ["@platforms//:incompatible"],
++    }),
+     visibility = ["//libamdf/src:__subpackages__"],
++    deps = select({
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:mlg_drm_loader"],
++        "//conditions:default": [],
++    }),
+ )
+ 
+ amdf_cc_test(
+@@ -85,13 +107,29 @@ amdf_cc_library(
+     ],
+ )
+ 
++amdf_cc_library(
++    name = "dma_buf_hdrs",
++    hdrs = ["dma_buf.h"],
++    visibility = ["//libamdf/src/platform/macos:__pkg__"],
++)
++
+ amdf_cc_library(
+     name = "dma_buf",
+-    srcs = ["dma_buf.c"],
++    srcs = select({
++        "@platforms//os:linux": ["dma_buf.c"],
++        "//conditions:default": [],
++    }),
+     hdrs = ["dma_buf.h"],
+-    target_compatible_with = ["@platforms//os:linux"],
++    target_compatible_with = select({
++        "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
++        "//conditions:default": ["@platforms//:incompatible"],
++    }),
+     visibility = ["//libamdf/src:__subpackages__"],
+-    deps = [":file"],
++    deps = [":file"] + select({
++        "@platforms//os:macos": ["//libamdf/src/platform/macos:dma_buf"],
++        "//conditions:default": [],
++    }),
+ )
+ 
+ amdf_cc_library(
+@@ -116,6 +154,13 @@ amdf_cc_library(
+     ],
+ )
+ 
++amdf_cc_library(
++    name = "instance_hdrs",
++    hdrs = ["instance.h"],
++    visibility = ["//libamdf/src/platform/macos:__pkg__"],
++    deps = ["//libamdf/src/platform"],
++)
++
+ amdf_cc_library(
+     name = "instance",
+     srcs = ["instance.c"],
+@@ -150,30 +195,62 @@ amdf_cc_library(
+ amdf_cc_library(
+     name = "endpoint_state",
+     hdrs = ["endpoint_state.h"],
+-    target_compatible_with = ["@platforms//os:linux"],
++    target_compatible_with = select({
++        "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
++        "//conditions:default": ["@platforms//:incompatible"],
++    }),
+     visibility = ["//libamdf/src:__subpackages__"],
+     deps = [
+-        ":instance",
+         "//libamdf/src/platform",
+-        "//libamdf/src/platform/linux/dxg:kmt",
+-    ],
++    ] + select({
++        "@platforms//os:linux": [
++            ":instance",
++            "//libamdf/src/platform/linux/dxg:kmt",
++        ],
++        "@platforms//os:macos": [
++            ":instance_hdrs",
++        ],
++        "//conditions:default": [],
++    }),
++)
++
++amdf_cc_library(
++    name = "endpoint_hdrs",
++    hdrs = ["endpoint.h"],
++    visibility = ["//libamdf/src/platform/macos:__pkg__"],
++    deps = [":endpoint_state"],
+ )
+ 
+ amdf_cc_library(
+     name = "endpoint",
+-    srcs = ["endpoint.c"],
++    srcs = select({
++        "@platforms//os:linux": ["endpoint.c"],
++        "//conditions:default": [],
++    }),
+     hdrs = ["endpoint.h"],
+-    target_compatible_with = ["@platforms//os:linux"],
++    target_compatible_with = select({
++        "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
++        "//conditions:default": ["@platforms//:incompatible"],
++    }),
+     visibility = ["//libamdf/src:__subpackages__"],
+     deps = [
+         ":endpoint_state",
+         ":file",
+-        ":instance",
+-        "//libamdf/src:allocator",
+-        "//libamdf/src:pci",
+-        "//libamdf/src/platform/linux/dxg:endpoint",
+-        "//third_party:linux_drm_uapi",
+-    ],
++    ] + select({
++        "@platforms//os:linux": [
++            ":instance",
++            "//libamdf/src:allocator",
++            "//libamdf/src:pci",
++            "//libamdf/src/platform/linux/dxg:endpoint",
++            "//third_party:linux_drm_uapi",
++        ],
++        "@platforms//os:macos": [
++            "//libamdf/src/platform/macos:endpoint",
++        ],
++        "//conditions:default": [],
++    }),
+ )
+ 
+ amdf_cc_library(
+diff --git a/libamdf/src/platform/linux/endpoint_state.h b/libamdf/src/platform/linux/endpoint_state.h
+index 92bdd449..50baae35 100644
+--- a/libamdf/src/platform/linux/endpoint_state.h
++++ b/libamdf/src/platform/linux/endpoint_state.h
+@@ -8,7 +8,9 @@
+ #define AMDF_SRC_PLATFORM_LINUX_ENDPOINT_STATE_H_
+ 
+ #include "libamdf/src/platform/endpoint.h"
++#ifndef __APPLE__
+ #include "libamdf/src/platform/linux/dxg/kmt.h"
++#endif
+ #include "libamdf/src/platform/linux/instance.h"
+ 
+ struct amdf_platform_endpoint_t {
+@@ -18,10 +20,12 @@ struct amdf_platform_endpoint_t {
+   amdf_endpoint_info_t info;
+   // OS attachment node with online CPUs at open, or UINT32_MAX when unknown.
+   uint32_t host_numa_node;
++#ifndef __APPLE__
+   // Query-only KMT adapter handle owned by a DXG endpoint, or zero otherwise.
+   D3DKMT_HANDLE adapter;
+   // Physical adapter represented by a DXG endpoint, or zero otherwise.
+   uint32_t physical_adapter_index;
++#endif
+   // Physical PCI attachment, unavailable in the WSL guest namespace.
+   amdf_endpoint_pci_address_t pci_address;
+ };
+diff --git a/libamdf/src/platform/linux/file.h b/libamdf/src/platform/linux/file.h
+index 376931c8..4a9752c3 100644
+--- a/libamdf/src/platform/linux/file.h
++++ b/libamdf/src/platform/linux/file.h
+@@ -12,6 +12,10 @@
+ 
+ #include "amdf/amdf.h"
+ 
++#ifdef __APPLE__
++#include "libamdf/src/platform/macos/mlg_drm_loader.h"
++#endif
++
+ // Preserves the kernel's native failure code.
+ static inline amdf_status_t amdf_linux_error(int error) {
+   // Never allow a broken syscall wrapper or stale errno to turn a failure path
+@@ -29,7 +33,12 @@ static inline amdf_status_t amdf_linux_file_close(int* descriptor) {
+   }
+   const int value = *descriptor;
+   *descriptor = -1;
++#ifdef __APPLE__
++  return amdf_macos_mlg_close(value) == 0 ? AMDF_STATUS_OK
++                                          : amdf_linux_error(errno);
++#else
+   return close(value) == 0 ? AMDF_STATUS_OK : amdf_linux_error(errno);
++#endif
+ }
+ 
+ #endif  // AMDF_SRC_PLATFORM_LINUX_FILE_H_
+diff --git a/libamdf/src/platform/linux/instance.h b/libamdf/src/platform/linux/instance.h
+index dd280656..35e9a5d0 100644
+--- a/libamdf/src/platform/linux/instance.h
++++ b/libamdf/src/platform/linux/instance.h
+@@ -11,8 +11,10 @@
+ #include <stddef.h>
+ 
+ #include "libamdf/src/platform/instance.h"
++#ifndef __APPLE__
+ #include "libamdf/src/platform/linux/dxg/connection.h"
+ #include "libamdf/src/platform/linux/dxg/kmt.h"
++#endif
+ 
+ // Native Linux service selected while creating one explicit platform instance.
+ typedef enum amdf_linux_platform_kind_e {
+@@ -29,10 +31,12 @@ struct amdf_platform_instance_t {
+   amdf_linux_platform_kind_t kind;
+   // Owned sysfs root for native device discovery, or -1 for DXG instances.
+   int sysfs_descriptor;
++#ifndef __APPLE__
+   // Owned DXG connection, or descriptor -1 for native device instances.
+   amdf_linux_dxg_connection_t connection;
+   // Typed KMT view borrowing connection and host_allocator.
+   amdf_linux_dxg_kmt_t kmt;
++#endif
+   // Qualified native host page length in bytes, cached before discovery.
+   size_t page_size;
+   // Optional owned-page exporter and its cached availability and limits.
+diff --git a/libamdf/src/platform/macos/BUILD.bazel b/libamdf/src/platform/macos/BUILD.bazel
+new file mode 100644
+index 00000000..802ae8a3
+--- /dev/null
++++ b/libamdf/src/platform/macos/BUILD.bazel
+@@ -0,0 +1,151 @@
++# Copyright 2026 The IREE Authors
++#
++# Licensed under the Apache License v2.0 with LLVM Exceptions.
++# See https://llvm.org/LICENSE.txt for license information.
++# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++load("//libamdf/build_tools/bazel:cc.bzl", "amdf_cc_library")
++
++package(
++    default_visibility = ["//visibility:private"],
++    features = ["layering_check"],
++    licenses = ["notice"],  # Apache 2.0
++)
++
++amdf_cc_library(
++    name = "mlg_drm_loader",
++    srcs = ["mlg_drm_loader.c"],
++    hdrs = ["mlg_drm_loader.h"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src:__subpackages__"],
++)
++
++amdf_cc_library(
++    name = "host_cache",
++    srcs = ["host_cache_arm64.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src:__subpackages__"],
++    deps = ["//libamdf/src/platform/linux:host_cache_hdrs"],
++)
++
++amdf_cc_library(
++    name = "dma_buf",
++    srcs = ["dma_buf.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src:__subpackages__"],
++    deps = [
++        ":mlg_drm_loader",
++        "//libamdf/src/platform/linux:dma_buf_hdrs",
++        "//libamdf/src/platform/linux:file",
++    ],
++)
++
++amdf_cc_library(
++    name = "host_export",
++    srcs = ["host_export.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src/platform:__pkg__"],
++    deps = ["//libamdf/src/platform:host_export"],
++)
++
++amdf_cc_library(
++    name = "host_reservation",
++    srcs = ["host_reservation.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src/platform:__pkg__"],
++    deps = [
++        "//libamdf/src/platform:host_reservation",
++        "//libamdf/src/platform/linux:file",
++    ],
++)
++
++amdf_cc_library(
++    name = "host_memory",
++    srcs = ["host_memory.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src/platform:__pkg__"],
++    deps = [
++        "//libamdf/src:allocator",
++        "//libamdf/src/platform:host_memory",
++        "//libamdf/src/platform:host_reservation",
++        "//libamdf/src/platform/linux:file",
++        "//libamdf/src/platform/linux:host_cache",
++    ],
++)
++
++amdf_cc_library(
++    name = "observation",
++    srcs = ["observation.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src/platform:__pkg__"],
++    deps = [
++        "//libamdf/src/platform:observation",
++        "//libamdf/src/platform/linux:file",
++    ],
++)
++
++amdf_cc_library(
++    name = "wait",
++    srcs = ["wait.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src/platform:__pkg__"],
++    deps = [
++        "//libamdf/src/platform:wait",
++        "//libamdf/src/platform/linux:file",
++    ],
++)
++
++amdf_cc_library(
++    name = "native_event",
++    srcs = ["native_event.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src:__subpackages__"],
++    deps = ["//libamdf/src/platform:native_event"],
++)
++
++amdf_cc_library(
++    name = "instance",
++    srcs = ["instance.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = [
++        "//libamdf/src/platform:__pkg__",
++        "//libamdf/src/platform/linux:__pkg__",
++    ],
++    deps = [
++        ":host_export",
++        "//libamdf/src:allocator",
++        "//libamdf/src/platform",
++        "//libamdf/src/platform/linux:file",
++        "//libamdf/src/platform/linux:instance_hdrs",
++    ],
++)
++
++amdf_cc_library(
++    name = "endpoint",
++    srcs = ["endpoint.c"],
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = [
++        "//libamdf/src/platform:__pkg__",
++        "//libamdf/src/platform/linux:__pkg__",
++    ],
++    deps = [
++        ":instance",
++        ":mlg_drm_loader",
++        "//libamdf/src:allocator",
++        "//libamdf/src:pci",
++        "//libamdf/src/platform",
++        "//libamdf/src/platform/linux:endpoint_hdrs",
++        "//libamdf/src/platform/linux:endpoint_state",
++        "//libamdf/src/platform/linux:file",
++    ],
++)
++
++amdf_cc_library(
++    name = "macos",
++    target_compatible_with = ["@platforms//os:macos"],
++    visibility = ["//libamdf/src:__pkg__"],
++    deps = [
++        ":endpoint",
++        ":instance",
++    ],
++)
+diff --git a/libamdf/src/platform/macos/dma_buf.c b/libamdf/src/platform/macos/dma_buf.c
+new file mode 100644
+index 00000000..44b66e30
+--- /dev/null
++++ b/libamdf/src/platform/macos/dma_buf.c
+@@ -0,0 +1,26 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/linux/dma_buf.h"
++
++#include "libamdf/src/platform/macos/mlg_drm_loader.h"
++
++amdf_status_t amdf_linux_dma_buf_query(int descriptor,
++                                       amdf_linux_dma_buf_info_t* out_info) {
++  (void)descriptor;
++  (void)out_info;
++  return amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++}
++
++void AMDF_CALL
++amdf_linux_dma_buf_release(void* user_data, amdf_external_memory_type_t type,
++                           amdf_external_memory_payload_t payload) {
++  (void)user_data;
++  (void)type;
++  if (payload.file_descriptor >= 0) {
++    (void)amdf_macos_mlg_close((int)payload.file_descriptor);
++  }
++}
+diff --git a/libamdf/src/platform/macos/endpoint.c b/libamdf/src/platform/macos/endpoint.c
+new file mode 100644
+index 00000000..de9b2128
+--- /dev/null
++++ b/libamdf/src/platform/macos/endpoint.c
+@@ -0,0 +1,189 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/linux/endpoint.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <string.h>
++
++#include "libamdf/src/allocator.h"
++#include "libamdf/src/pci.h"
++#include "libamdf/src/pci_product_name.h"
++#include "libamdf/src/platform/linux/file.h"
++#include "libamdf/src/platform/macos/mlg_drm_loader.h"
++
++enum {
++  AMDF_MACOS_DRM_MAJOR = 226u,
++  AMDF_MACOS_RENDER_MINOR = 128u,
++};
++
++static uint64_t amdf_macos_identity_hash(uint64_t hash, const void* bytes,
++                                         size_t length) {
++  const uint8_t* data = (const uint8_t*)bytes;
++  for (size_t i = 0; i < length; ++i) {
++    hash = (hash ^ data[i]) * UINT64_C(1099511628211);
++  }
++  return hash;
++}
++
++static amdf_status_t amdf_macos_query_endpoint(
++    amdf_endpoint_info_t* info, amdf_endpoint_pci_address_t* address) {
++  amdf_mlg_pci_identity_t pci = {0};
++  if (amdf_macos_mlg_pci_identity(&pci) != 0) {
++    if (errno == ENODEV || errno == ENOENT || errno == EACCES ||
++        errno == EPERM) {
++      return amdf_make_api_status(AMDF_STATUS_CODE_NOT_FOUND);
++    }
++    return amdf_linux_error(errno);
++  }
++  *info = (amdf_endpoint_info_t){
++      .type = AMDF_STRUCTURE_TYPE_ENDPOINT_INFO,
++      .structure_size = sizeof(*info),
++      .engine_kind = AMDF_ENGINE_KIND_GPU,
++      .type_flags = AMDF_ENDPOINT_TYPE_FLAG_RENDER_SUPPORTED,
++      .pci =
++          {
++              .vendor_id = pci.vendor_id,
++              .device_id = pci.device_id,
++              .subsystem_vendor_id = pci.subvendor_id,
++              .subsystem_device_id = pci.subdevice_id,
++              .revision_id = pci.revision_id,
++          },
++  };
++  if (!amdf_pci_is_amd(&info->pci)) {
++    return amdf_make_api_status(AMDF_STATUS_CODE_NOT_FOUND);
++  }
++  info->id.words[0] =
++      ((uint64_t)AMDF_MACOS_DRM_MAJOR << 32) | AMDF_MACOS_RENDER_MINOR;
++  info->native_identity.type = AMDF_ENDPOINT_NATIVE_IDENTITY_TYPE_LINUX_DEVICE;
++  info->native_identity.value.linux_device.major = AMDF_MACOS_DRM_MAJOR;
++  info->native_identity.value.linux_device.minor = AMDF_MACOS_RENDER_MINOR;
++  char pci_address_str[32];
++  snprintf(pci_address_str, sizeof(pci_address_str), "%04x:%02x:%02x.%u",
++           (unsigned)pci.domain, (unsigned)pci.bus, (unsigned)pci.dev,
++           (unsigned)pci.func);
++  if (address != NULL) {
++    *address = (amdf_endpoint_pci_address_t){
++        .domain = pci.domain,
++        .bus = pci.bus,
++        .device = pci.dev,
++        .function = pci.func,
++    };
++  }
++  uint64_t hash = amdf_macos_identity_hash(UINT64_C(14695981039346656037),
++                                           &info->pci, sizeof(info->pci));
++  info->id.words[1] =
++      amdf_macos_identity_hash(hash, pci_address_str, strlen(pci_address_str));
++  const char* product_name = amdf_pci_product_name(&info->pci);
++  if (product_name != NULL) {
++    memcpy(info->name, product_name, strlen(product_name) + 1);
++    return AMDF_STATUS_OK;
++  }
++  const int name_length =
++      snprintf(info->name, sizeof(info->name), "AMD GPU %04x:%04x:%02x (%s)",
++               info->pci.vendor_id, info->pci.device_id, info->pci.revision_id,
++               pci_address_str);
++  if (name_length < 0 || (size_t)name_length >= sizeof(info->name)) {
++    return amdf_linux_error(EOVERFLOW);
++  }
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_endpoint_enumerate(
++    amdf_platform_instance_t* instance, uint32_t capacity,
++    amdf_endpoint_summary_t* summaries, uint32_t* out_count) {
++  (void)instance;
++  if (!amdf_macos_mlg_available()) {
++    *out_count = 0;
++    return AMDF_STATUS_OK;
++  }
++  amdf_endpoint_info_t info = {0};
++  const amdf_status_t status = amdf_macos_query_endpoint(&info, NULL);
++  if (status == amdf_make_api_status(AMDF_STATUS_CODE_NOT_FOUND)) {
++    *out_count = 0;
++    return AMDF_STATUS_OK;
++  }
++  if (!amdf_status_is_ok(status)) {
++    return status;
++  }
++  *out_count = 1;
++  if (capacity == 0) {
++    return AMDF_STATUS_OK;
++  }
++  summaries[0] = (amdf_endpoint_summary_t){
++      .id = info.id,
++      .engine_kind = info.engine_kind,
++      .type_flags = info.type_flags,
++  };
++  memcpy(summaries[0].name, info.name, sizeof(info.name));
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_endpoint_open(
++    amdf_platform_instance_t* instance, const amdf_endpoint_id_t* id,
++    amdf_platform_endpoint_t** out_endpoint, amdf_endpoint_info_t* out_info) {
++  amdf_platform_endpoint_t* endpoint = NULL;
++  amdf_status_t status =
++      amdf_calloc(instance->host_allocator, sizeof(*endpoint),
++                  amdf_alignof(amdf_platform_endpoint_t), (void**)&endpoint);
++  if (!amdf_status_is_ok(status)) {
++    return status;
++  }
++  endpoint->instance = instance;
++  endpoint->host_numa_node = UINT32_MAX;
++  status = amdf_macos_query_endpoint(&endpoint->info, &endpoint->pci_address);
++  if (amdf_status_is_ok(status) &&
++      !amdf_endpoint_id_is_equal(id, &endpoint->info.id)) {
++    status = amdf_make_api_status(AMDF_STATUS_CODE_NOT_FOUND);
++  }
++  if (amdf_status_is_ok(status)) {
++    *out_info = endpoint->info;
++    *out_endpoint = endpoint;
++  } else {
++    amdf_free(instance->host_allocator, endpoint);
++  }
++  return status;
++}
++
++uint32_t amdf_platform_endpoint_host_numa_node(
++    const amdf_platform_endpoint_t* endpoint) {
++  return endpoint->host_numa_node;
++}
++
++const amdf_endpoint_pci_address_t* amdf_platform_endpoint_pci_address(
++    const amdf_platform_endpoint_t* endpoint) {
++  return &endpoint->pci_address;
++}
++
++amdf_status_t amdf_linux_endpoint_open_file(
++    const amdf_platform_endpoint_t* endpoint, int* out_descriptor) {
++  (void)endpoint;
++  int descriptor;
++  do {
++    descriptor = amdf_macos_mlg_open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
++  } while (descriptor < 0 && errno == EINTR);
++  if (descriptor < 0) {
++    return amdf_linux_error(errno);
++  }
++  *out_descriptor = descriptor;
++  return AMDF_STATUS_OK;
++}
++
++amdf_queue_publication_modes_t
++amdf_platform_endpoint_query_queue_publication_modes(
++    const amdf_platform_endpoint_t* endpoint,
++    amdf_queue_command_type_t command_type) {
++  (void)endpoint;
++  (void)command_type;
++  return 0;
++}
++
++amdf_status_t amdf_platform_endpoint_close(amdf_platform_endpoint_t* endpoint) {
++  amdf_free(endpoint->instance->host_allocator, endpoint);
++  return AMDF_STATUS_OK;
++}
+diff --git a/libamdf/src/platform/macos/host_cache_arm64.c b/libamdf/src/platform/macos/host_cache_arm64.c
+new file mode 100644
+index 00000000..9575765f
+--- /dev/null
++++ b/libamdf/src/platform/macos/host_cache_arm64.c
+@@ -0,0 +1,49 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include <libkern/OSCacheControl.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <sys/sysctl.h>
++
++#include "libamdf/src/platform/linux/host_cache.h"
++
++amdf_status_t amdf_linux_host_cache_query_line_size(uint32_t* out_line_size) {
++  int64_t line_size = 0;
++  size_t size = sizeof(line_size);
++  if (sysctlbyname("hw.cachelinesize", &line_size, &size, NULL, 0) != 0 ||
++      line_size <= 0 || line_size > UINT32_MAX ||
++      (line_size & (line_size - 1)) != 0) {
++    *out_line_size = 64;
++    return AMDF_STATUS_OK;
++  }
++  *out_line_size = (uint32_t)line_size;
++  return AMDF_STATUS_OK;
++}
++
++void amdf_linux_host_cache_transfer(void* pointer, uint64_t byte_length,
++                                    uint32_t line_size) {
++  (void)line_size;
++  if (byte_length == 0) {
++    return;
++  }
++  __atomic_thread_fence(__ATOMIC_SEQ_CST);
++  sys_dcache_flush(pointer, (size_t)byte_length);
++  __atomic_thread_fence(__ATOMIC_SEQ_CST);
++}
++
++void amdf_linux_host_cache_prepare_translations(void* pointer,
++                                                uint64_t byte_length,
++                                                uint64_t page_size) {
++  if (byte_length == 0 || page_size == 0) {
++    return;
++  }
++  volatile const uint8_t* bytes = (volatile const uint8_t*)pointer;
++  for (uint64_t offset = 0; offset < byte_length; offset += page_size) {
++    (void)bytes[offset];
++  }
++  __atomic_thread_fence(__ATOMIC_SEQ_CST);
++}
+diff --git a/libamdf/src/platform/macos/host_export.c b/libamdf/src/platform/macos/host_export.c
+new file mode 100644
+index 00000000..22d9c312
+--- /dev/null
++++ b/libamdf/src/platform/macos/host_export.c
+@@ -0,0 +1,33 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/host_export.h"
++
++void amdf_platform_host_export_initialize(
++    amdf_platform_host_export_t* service) {
++  *service = (amdf_platform_host_export_t){
++      .availability = amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED),
++      .type = AMDF_EXTERNAL_MEMORY_TYPE_NONE,
++      .native_handle = -1,
++  };
++}
++
++amdf_status_t amdf_platform_host_export_deinitialize(
++    amdf_platform_host_export_t* service) {
++  service->native_handle = -1;
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_host_export_memory(
++    const amdf_platform_host_export_t* service,
++    const amdf_platform_host_backing_t* backing, uint64_t byte_length,
++    amdf_external_memory_t* out_memory) {
++  (void)service;
++  (void)backing;
++  (void)byte_length;
++  (void)out_memory;
++  return amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++}
+diff --git a/libamdf/src/platform/macos/host_memory.c b/libamdf/src/platform/macos/host_memory.c
+new file mode 100644
+index 00000000..ecf26c77
+--- /dev/null
++++ b/libamdf/src/platform/macos/host_memory.c
+@@ -0,0 +1,175 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/host_memory.h"
++
++#include <mach/mach.h>
++#include <mach/mach_host.h>
++#include <sys/mman.h>
++#include <sys/sysctl.h>
++#include <unistd.h>
++
++#include "libamdf/src/allocator.h"
++#include "libamdf/src/platform/host_reservation.h"
++#include "libamdf/src/platform/linux/file.h"
++#include "libamdf/src/platform/linux/host_cache.h"
++
++amdf_status_t amdf_platform_host_memory_sample_observation(
++    amdf_memory_scope_observation_t* out_observation) {
++  uint64_t memsize = 0;
++  size_t len = sizeof(memsize);
++  if (sysctlbyname("hw.memsize", &memsize, &len, NULL, 0) != 0) {
++    return amdf_linux_error(errno);
++  }
++  const long page_size = sysconf(_SC_PAGESIZE);
++  if (page_size <= 0) {
++    return amdf_linux_error(EINVAL);
++  }
++  vm_statistics64_data_t vm_stat;
++  mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
++  uint64_t available = memsize;
++  if (host_statistics64(mach_host_self(), HOST_VM_INFO64,
++                        (host_info64_t)&vm_stat, &count) == KERN_SUCCESS) {
++    const uint64_t free_pages =
++        (uint64_t)vm_stat.free_count + (uint64_t)vm_stat.inactive_count +
++        (uint64_t)vm_stat.purgeable_count;
++    available = free_pages * (uint64_t)page_size;
++    if (available > memsize) {
++      available = memsize;
++    }
++  }
++  out_observation->capacity_byte_length = memsize;
++  out_observation->available_byte_length = available;
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_host_backing_prepare(
++    uint64_t byte_length, uint64_t minimum_alignment,
++    amdf_platform_host_backing_t* backing) {
++  *backing = (amdf_platform_host_backing_t){.handle = UINTPTR_MAX};
++  void* pointer = NULL;
++  const amdf_status_t status = amdf_platform_host_memory_allocate(
++      byte_length, minimum_alignment, &pointer);
++  if (amdf_status_is_ok(status)) {
++    backing->pointer = pointer;
++  }
++  return status;
++}
++
++amdf_status_t amdf_platform_host_backing_populate(
++    const amdf_platform_host_backing_t* backing, uint64_t byte_length,
++    amdf_memory_placement_t placement, amdf_allocator_t host_allocator) {
++  (void)host_allocator;
++  if (placement.kind != AMDF_MEMORY_PLACEMENT_KIND_NONE) {
++    return amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++  }
++  const long page_size = sysconf(_SC_PAGESIZE);
++  if (page_size <= 0) {
++    return amdf_linux_error(EINVAL);
++  }
++  volatile uint8_t* bytes = (volatile uint8_t*)backing->pointer;
++  for (uint64_t offset = 0; offset < byte_length;
++       offset += (uint64_t)page_size) {
++    bytes[offset] = 0;
++  }
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_host_backing_destroy(
++    amdf_platform_host_backing_t* backing, uint64_t byte_length) {
++  if (backing->pointer != NULL) {
++    const amdf_status_t status =
++        amdf_platform_host_memory_free(backing->pointer, byte_length);
++    if (!amdf_status_is_ok(status)) {
++      return status;
++    }
++    backing->pointer = NULL;
++  }
++  backing->handle = UINTPTR_MAX;
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_host_memory_allocate(uint64_t byte_length,
++                                                 uint64_t minimum_alignment,
++                                                 void** out_pointer) {
++  const long page_size = sysconf(_SC_PAGESIZE);
++  if (page_size <= 0) {
++    return amdf_linux_error(EINVAL);
++  }
++  const uint64_t alignment = minimum_alignment > (uint64_t)page_size
++                                 ? minimum_alignment
++                                 : (uint64_t)page_size;
++  const size_t reservation_byte_length =
++      (size_t)(byte_length + alignment - (uint64_t)page_size);
++  void* pointer = mmap(NULL, reservation_byte_length, PROT_READ | PROT_WRITE,
++                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++  if (pointer == MAP_FAILED) {
++    return amdf_linux_error(errno);
++  }
++  const uintptr_t base = (uintptr_t)pointer;
++  const uintptr_t aligned = (base + alignment - 1) & ~(alignment - 1);
++  const size_t prefix_byte_length = (size_t)(aligned - base);
++  const size_t suffix_byte_length =
++      reservation_byte_length - prefix_byte_length - (size_t)byte_length;
++  if (prefix_byte_length != 0 && munmap(pointer, prefix_byte_length) != 0) {
++    amdf_status_t status = amdf_linux_error(errno);
++    (void)munmap(pointer, reservation_byte_length);
++    return status;
++  }
++  if (suffix_byte_length != 0 &&
++      munmap((void*)(aligned + byte_length), suffix_byte_length) != 0) {
++    amdf_status_t status = amdf_linux_error(errno);
++    (void)munmap((void*)aligned, reservation_byte_length - prefix_byte_length);
++    return status;
++  }
++  *out_pointer = (void*)aligned;
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_host_memory_free(void* pointer,
++                                             uint64_t byte_length) {
++  return munmap(pointer, (size_t)byte_length) == 0 ? AMDF_STATUS_OK
++                                                   : amdf_linux_error(errno);
++}
++
++amdf_memory_placement_kinds_t amdf_platform_host_memory_placement_kinds(void) {
++  return 0;
++}
++
++amdf_status_t amdf_platform_host_memory_place(void* pointer,
++                                              uint64_t byte_length,
++                                              amdf_memory_placement_t placement,
++                                              amdf_allocator_t host_allocator) {
++  (void)pointer;
++  (void)byte_length;
++  (void)placement;
++  (void)host_allocator;
++  return amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++}
++
++amdf_status_t amdf_platform_host_memory_query_cache_transition(
++    amdf_cache_transition_t* out_transition) {
++  uint32_t line_size = 0;
++  const amdf_status_t status =
++      amdf_linux_host_cache_query_line_size(&line_size);
++  if (!amdf_status_is_ok(status)) {
++    return status;
++  }
++  *out_transition = (amdf_cache_transition_t){
++      .kind = AMDF_CACHE_TRANSITION_KIND_RANGE,
++      .executor = AMDF_CACHE_TRANSITION_EXECUTOR_HOST_API,
++      .host_operation = AMDF_HOST_CACHE_OPERATION_FLUSH,
++      .range_granularity = line_size,
++  };
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_host_memory_cache_control(void* pointer,
++                                                      uint64_t byte_length,
++                                                      uint32_t line_size) {
++  amdf_linux_host_cache_transfer(pointer, byte_length, line_size);
++  return AMDF_STATUS_OK;
++}
+diff --git a/libamdf/src/platform/macos/host_reservation.c b/libamdf/src/platform/macos/host_reservation.c
+new file mode 100644
+index 00000000..730d893d
+--- /dev/null
++++ b/libamdf/src/platform/macos/host_reservation.c
+@@ -0,0 +1,98 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/host_reservation.h"
++
++#include <sys/mman.h>
++#include <unistd.h>
++
++#include "libamdf/src/platform/linux/file.h"
++
++amdf_status_t amdf_platform_host_reservation_query_capabilities(
++    amdf_memory_reservation_capabilities_t* out_capabilities) {
++  const long page_size = sysconf(_SC_PAGESIZE);
++  if (page_size <= 0) {
++    return amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++  }
++  *out_capabilities = (amdf_memory_reservation_capabilities_t){
++      .supported_access = AMDF_MEMORY_ACCESS_READ | AMDF_MEMORY_ACCESS_WRITE,
++      .required_access = AMDF_MEMORY_ACCESS_READ,
++      .address_domain_ordinal = AMDF_ADDRESS_DOMAIN_ORDINAL_NONE,
++      .supported_flags = AMDF_MEMORY_RESERVATION_FLAG_REQUIRE_COMMON_ADDRESS,
++      .maximum_byte_length = (SIZE_MAX / 2) & ~((uint64_t)page_size - 1),
++      .reservation_granularity = (uint64_t)page_size,
++      .maximum_alignment = (SIZE_MAX / 2) + 1,
++      .mapping_granularity = (uint64_t)page_size,
++      .minimum_address = (uint64_t)page_size,
++      .maximum_address = UINTPTR_MAX,
++      .required_source_flags = AMDF_MEMORY_FLAG_HOST_MAPPING_SOURCE,
++  };
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_host_reservation_create(uint64_t byte_length,
++                                                    uint64_t minimum_alignment,
++                                                    uint64_t minimum_address,
++                                                    uint64_t maximum_address,
++                                                    void** out_pointer) {
++  const size_t length = (size_t)(byte_length + minimum_alignment);
++  void* storage =
++      mmap(NULL, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++  if (storage == MAP_FAILED) {
++    return amdf_linux_error(errno);
++  }
++  const uintptr_t base = (uintptr_t)storage;
++  const uintptr_t aligned =
++      minimum_alignment != 0
++          ? (base + minimum_alignment - 1) & ~(uintptr_t)(minimum_alignment - 1)
++          : base;
++  if (aligned < minimum_address || aligned > maximum_address ||
++      byte_length - 1 > maximum_address - aligned) {
++    (void)munmap(storage, length);
++    return amdf_make_api_status(AMDF_STATUS_CODE_RESOURCE_EXHAUSTED);
++  }
++  const size_t prefix = (size_t)(aligned - base);
++  const size_t suffix = length - prefix - (size_t)byte_length;
++  if (prefix != 0 && munmap(storage, prefix) != 0) {
++    amdf_status_t status = amdf_linux_error(errno);
++    (void)munmap(storage, length);
++    return status;
++  }
++  if (suffix != 0 && munmap((void*)(aligned + byte_length), suffix) != 0) {
++    amdf_status_t status = amdf_linux_error(errno);
++    (void)munmap((void*)aligned, length - prefix);
++    return status;
++  }
++  *out_pointer = (void*)aligned;
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_host_reservation_replace(
++    void* pointer, uint64_t byte_length, uint64_t mapping_granularity,
++    uintptr_t source, uint64_t source_byte_offset,
++    amdf_memory_access_t access) {
++  (void)pointer;
++  (void)byte_length;
++  (void)mapping_granularity;
++  (void)source;
++  (void)source_byte_offset;
++  (void)access;
++  return amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++}
++
++amdf_status_t amdf_platform_host_reservation_clear(void* pointer,
++                                                   uint64_t byte_length) {
++  return mmap(pointer, (size_t)byte_length, PROT_NONE,
++              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED
++             ? AMDF_STATUS_OK
++             : amdf_linux_error(errno);
++}
++
++amdf_status_t amdf_platform_host_reservation_destroy(void* pointer,
++                                                     uint64_t byte_length) {
++  return munmap(pointer, (size_t)byte_length) == 0 ? AMDF_STATUS_OK
++                                                   : amdf_linux_error(errno);
++}
+diff --git a/libamdf/src/platform/macos/instance.c b/libamdf/src/platform/macos/instance.c
+new file mode 100644
+index 00000000..3ae5d672
+--- /dev/null
++++ b/libamdf/src/platform/macos/instance.c
+@@ -0,0 +1,75 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/linux/instance.h"
++
++#include <unistd.h>
++
++#include "libamdf/src/allocator.h"
++#include "libamdf/src/platform/linux/file.h"
++
++amdf_status_t amdf_platform_instance_create(
++    amdf_allocator_t host_allocator, amdf_platform_instance_t** out_instance) {
++  const long page_size = sysconf(_SC_PAGESIZE);
++  if (page_size <= 0 || (page_size & (page_size - 1)) != 0) {
++    return amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++  }
++  amdf_platform_instance_t* instance = NULL;
++  amdf_status_t status =
++      amdf_calloc(host_allocator, sizeof(*instance),
++                  amdf_alignof(amdf_platform_instance_t), (void**)&instance);
++  if (!amdf_status_is_ok(status)) {
++    return status;
++  }
++  instance->host_allocator = host_allocator;
++  instance->kind = AMDF_LINUX_PLATFORM_KIND_NATIVE_DEVICE;
++  instance->sysfs_descriptor = -1;
++  instance->page_size = (size_t)page_size;
++  const int mutex_error = pthread_mutex_init(&instance->native_mutex, NULL);
++  if (mutex_error != 0) {
++    amdf_free(host_allocator, instance);
++    return amdf_linux_error(mutex_error);
++  }
++  amdf_platform_host_export_initialize(&instance->host_export);
++  *out_instance = instance;
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_instance_destroy(
++    amdf_platform_instance_t* instance) {
++  amdf_status_t status =
++      amdf_platform_host_export_deinitialize(&instance->host_export);
++  if (amdf_status_is_ok(status)) {
++    const int mutex_error = pthread_mutex_destroy(&instance->native_mutex);
++    amdf_assert(mutex_error == 0);
++    (void)mutex_error;
++    const amdf_allocator_t host_allocator = instance->host_allocator;
++    amdf_free(host_allocator, instance);
++  }
++  return status;
++}
++
++void amdf_platform_instance_lock_native(amdf_platform_instance_t* instance) {
++  const int error = pthread_mutex_lock(&instance->native_mutex);
++  amdf_assert(error == 0);
++  (void)error;
++}
++
++uint64_t amdf_platform_instance_host_allocation_granularity(
++    const amdf_platform_instance_t* instance) {
++  return instance->page_size;
++}
++
++const amdf_platform_host_export_t* amdf_platform_instance_host_export(
++    const amdf_platform_instance_t* instance) {
++  return &instance->host_export;
++}
++
++void amdf_platform_instance_unlock_native(amdf_platform_instance_t* instance) {
++  const int error = pthread_mutex_unlock(&instance->native_mutex);
++  amdf_assert(error == 0);
++  (void)error;
++}
+diff --git a/libamdf/src/platform/macos/mlg_drm_loader.c b/libamdf/src/platform/macos/mlg_drm_loader.c
+new file mode 100644
+index 00000000..f9c4038d
+--- /dev/null
++++ b/libamdf/src/platform/macos/mlg_drm_loader.c
+@@ -0,0 +1,172 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/macos/mlg_drm_loader.h"
++
++#include <dlfcn.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++typedef int (*mlg_open_fn)(const char* path, int flags);
++typedef int (*mlg_close_fn)(int fd);
++typedef int (*mlg_ioctl_fn)(int fd, unsigned long request, void* arg);
++typedef void* (*mlg_mmap_fn)(void* addr, size_t length, int prot, int flags,
++                             int fd, off_t offset);
++typedef int (*mlg_munmap_fn)(void* addr, size_t length);
++typedef int (*mlg_is_mapping_fn)(const void* addr, size_t length);
++typedef int (*mlg_pci_identity_fn)(amdf_mlg_pci_identity_t* out);
++typedef ssize_t (*mlg_sysfs_fn)(uint32_t domain, const char* path, void* buf,
++                                size_t count, uint64_t offset,
++                                size_t* full_len);
++
++static struct {
++  bool loaded;
++  void* handle;
++  mlg_open_fn open;
++  mlg_close_fn close;
++  mlg_ioctl_fn ioctl;
++  mlg_mmap_fn mmap;
++  mlg_munmap_fn munmap;
++  mlg_is_mapping_fn is_mapping;
++  mlg_pci_identity_fn pci_identity;
++  mlg_sysfs_fn sysfs_read;
++  mlg_sysfs_fn sysfs_list;
++} g_mlg;
++
++static pthread_once_t g_mlg_once = PTHREAD_ONCE_INIT;
++
++static void* amdf_macos_try_dlopen(const char* path) {
++  if (path == NULL || path[0] == '\0') {
++    return NULL;
++  }
++  return dlopen(path, RTLD_LAZY | RTLD_LOCAL);
++}
++
++static void amdf_macos_mlg_init(void) {
++  const char* env_path = getenv("AMDGPU_MAC_LIBMLG_DRM");
++  void* handle = amdf_macos_try_dlopen(env_path);
++  static const char* const kSearchPaths[] = {
++      "@executable_path/../Frameworks/libmlg_drm.dylib",
++      "@rpath/libmlg_drm.dylib",
++      "/Library/MacAMDGPU/runtime/libmlg_drm.dylib",
++      "/usr/local/lib/libmlg_drm.dylib",
++      "/opt/homebrew/lib/libmlg_drm.dylib",
++      "libmlg_drm.dylib",
++  };
++  for (size_t i = 0;
++       handle == NULL && i < sizeof(kSearchPaths) / sizeof(kSearchPaths[0]);
++       ++i) {
++    handle = amdf_macos_try_dlopen(kSearchPaths[i]);
++  }
++  if (handle == NULL) {
++    return;
++  }
++  g_mlg.open = (mlg_open_fn)dlsym(handle, "mlg_open");
++  g_mlg.close = (mlg_close_fn)dlsym(handle, "mlg_close");
++  g_mlg.ioctl = (mlg_ioctl_fn)dlsym(handle, "mlg_ioctl");
++  g_mlg.mmap = (mlg_mmap_fn)dlsym(handle, "mlg_mmap");
++  g_mlg.munmap = (mlg_munmap_fn)dlsym(handle, "mlg_munmap");
++  g_mlg.is_mapping = (mlg_is_mapping_fn)dlsym(handle, "mlg_is_mapping");
++  g_mlg.pci_identity = (mlg_pci_identity_fn)dlsym(handle, "mlg_pci_identity");
++  g_mlg.sysfs_read = (mlg_sysfs_fn)dlsym(handle, "mlg_sysfs_read");
++  g_mlg.sysfs_list = (mlg_sysfs_fn)dlsym(handle, "mlg_sysfs_list");
++  if (g_mlg.open == NULL || g_mlg.close == NULL || g_mlg.ioctl == NULL ||
++      g_mlg.mmap == NULL || g_mlg.munmap == NULL ||
++      g_mlg.pci_identity == NULL) {
++    dlclose(handle);
++    memset(&g_mlg, 0, sizeof(g_mlg));
++    return;
++  }
++  g_mlg.handle = handle;
++  g_mlg.loaded = true;
++}
++
++bool amdf_macos_mlg_available(void) {
++  pthread_once(&g_mlg_once, amdf_macos_mlg_init);
++  return g_mlg.loaded;
++}
++
++int amdf_macos_mlg_open(const char* path, int flags) {
++  if (path != NULL &&
++      (strcmp(path, "/dev/kfd") == 0 || strncmp(path, "/dev/dri/", 9) == 0)) {
++    if (!amdf_macos_mlg_available()) {
++      errno = ENODEV;
++      return -1;
++    }
++    return g_mlg.open(path, flags);
++  }
++  return open(path, flags);
++}
++
++int amdf_macos_mlg_close(int fd) {
++  if (!amdf_macos_mlg_available()) {
++    return close(fd);
++  }
++  return g_mlg.close(fd);
++}
++
++int amdf_macos_mlg_ioctl(int fd, unsigned long request, void* arg) {
++  if (!amdf_macos_mlg_available()) {
++    errno = ENODEV;
++    return -1;
++  }
++  return g_mlg.ioctl(fd, request, arg);
++}
++
++void* amdf_macos_mlg_mmap(void* addr, size_t length, int prot, int flags,
++                          int fd, off_t offset) {
++  if (fd < 0) {
++    return mmap(addr, length, prot, flags, fd, offset);
++  }
++  if (!amdf_macos_mlg_available()) {
++    errno = ENODEV;
++    return MAP_FAILED;
++  }
++  // libmlg_drm rejects MAP_FIXED; callers on macOS manage GPU VA reservations
++  // separately from host CPU mappings.
++  return g_mlg.mmap(NULL, length, prot, flags & ~MAP_FIXED, fd, offset);
++}
++
++int amdf_macos_mlg_munmap(void* addr, size_t length) {
++  if (amdf_macos_mlg_available() && g_mlg.is_mapping != NULL &&
++      g_mlg.is_mapping(addr, length)) {
++    return g_mlg.munmap(addr, length);
++  }
++  return munmap(addr, length);
++}
++
++int amdf_macos_mlg_pci_identity(amdf_mlg_pci_identity_t* out) {
++  if (!amdf_macos_mlg_available()) {
++    errno = ENODEV;
++    return -1;
++  }
++  return g_mlg.pci_identity(out);
++}
++
++ssize_t amdf_macos_mlg_sysfs_read(uint32_t domain, const char* path, void* buf,
++                                  size_t count, uint64_t offset,
++                                  size_t* full_len) {
++  if (!amdf_macos_mlg_available() || g_mlg.sysfs_read == NULL) {
++    errno = ENOSYS;
++    return -1;
++  }
++  return g_mlg.sysfs_read(domain, path, buf, count, offset, full_len);
++}
++
++ssize_t amdf_macos_mlg_sysfs_list(uint32_t domain, const char* path, void* buf,
++                                  size_t count, uint64_t offset,
++                                  size_t* full_len) {
++  if (!amdf_macos_mlg_available() || g_mlg.sysfs_list == NULL) {
++    errno = ENOSYS;
++    return -1;
++  }
++  return g_mlg.sysfs_list(domain, path, buf, count, offset, full_len);
++}
+diff --git a/libamdf/src/platform/macos/mlg_drm_loader.h b/libamdf/src/platform/macos/mlg_drm_loader.h
+new file mode 100644
+index 00000000..511d79d0
+--- /dev/null
++++ b/libamdf/src/platform/macos/mlg_drm_loader.h
+@@ -0,0 +1,70 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#ifndef AMDF_SRC_PLATFORM_MACOS_MLG_DRM_LOADER_H_
++#define AMDF_SRC_PLATFORM_MACOS_MLG_DRM_LOADER_H_
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <sys/mman.h>
++#include <sys/types.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Mirrors struct mlg_pci_identity in amdgpu_mac/libmlg_drm/include/mlg_drm.h.
++typedef struct amdf_mlg_pci_identity_t {
++  uint16_t domain;
++  uint8_t bus;
++  uint8_t dev;
++  uint8_t func;
++  uint16_t vendor_id;
++  uint16_t device_id;
++  uint16_t subvendor_id;
++  uint16_t subdevice_id;
++  uint8_t revision_id;
++} amdf_mlg_pci_identity_t;
++
++#define AMDF_MLG_SYSFS_DOMAIN_DEVICE 0u
++#define AMDF_MLG_SYSFS_DOMAIN_KFD 1u
++
++// Loads libmlg_drm.dylib once if available. Returns true when loaded.
++bool amdf_macos_mlg_available(void);
++
++int amdf_macos_mlg_open(const char* path, int flags);
++int amdf_macos_mlg_close(int fd);
++int amdf_macos_mlg_ioctl(int fd, unsigned long request, void* arg);
++void* amdf_macos_mlg_mmap(void* addr, size_t length, int prot, int flags,
++                          int fd, off_t offset);
++int amdf_macos_mlg_munmap(void* addr, size_t length);
++int amdf_macos_mlg_pci_identity(amdf_mlg_pci_identity_t* out);
++ssize_t amdf_macos_mlg_sysfs_read(uint32_t domain, const char* path, void* buf,
++                                  size_t count, uint64_t offset,
++                                  size_t* full_len);
++ssize_t amdf_macos_mlg_sysfs_list(uint32_t domain, const char* path, void* buf,
++                                  size_t count, uint64_t offset,
++                                  size_t* full_len);
++
++#ifdef __cplusplus
++}  // extern "C"
++#endif
++
++#ifndef MAP_NORESERVE
++#define MAP_NORESERVE 0
++#endif
++
++#if defined(__APPLE__) && defined(AMDF_MACOS_REDIRECT_SYSCALLS)
++#define open(path, flags) amdf_macos_mlg_open((path), (flags))
++#define ioctl(fd, request, arg) \
++  amdf_macos_mlg_ioctl((fd), (unsigned long)(request), (void*)(arg))
++#define mmap(addr, length, prot, flags, fd, offset) \
++  amdf_macos_mlg_mmap((addr), (length), (prot), (flags), (fd), (offset))
++#define munmap(addr, length) amdf_macos_mlg_munmap((addr), (length))
++#endif
++
++#endif  // AMDF_SRC_PLATFORM_MACOS_MLG_DRM_LOADER_H_
+diff --git a/libamdf/src/platform/macos/native_event.c b/libamdf/src/platform/macos/native_event.c
+new file mode 100644
+index 00000000..377393d7
+--- /dev/null
++++ b/libamdf/src/platform/macos/native_event.c
+@@ -0,0 +1,13 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/native_event.h"
++
++amdf_status_t amdf_platform_native_event_signal(
++    const amdf_native_event_t* event) {
++  (void)event;
++  return amdf_make_api_status(AMDF_STATUS_CODE_UNSUPPORTED);
++}
+diff --git a/libamdf/src/platform/macos/observation.c b/libamdf/src/platform/macos/observation.c
+new file mode 100644
+index 00000000..bb285666
+--- /dev/null
++++ b/libamdf/src/platform/macos/observation.c
+@@ -0,0 +1,29 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/observation.h"
++
++#include <time.h>
++
++#include "libamdf/src/platform/linux/file.h"
++
++amdf_status_t amdf_platform_observation_query_host_clock_info(
++    amdf_observation_clock_info_t* out_info) {
++  *out_info = (amdf_observation_clock_info_t){
++      .frequency_hz = UINT64_C(1000000000), .counter_bit_count = 64};
++  return AMDF_STATUS_OK;
++}
++
++amdf_status_t amdf_platform_observation_query_host_clock(
++    uint64_t* out_timestamp) {
++  struct timespec now;
++  if (clock_gettime(CLOCK_MONOTONIC_RAW, &now) != 0) {
++    return amdf_linux_error(errno);
++  }
++  *out_timestamp =
++      (uint64_t)now.tv_sec * UINT64_C(1000000000) + (uint64_t)now.tv_nsec;
++  return AMDF_STATUS_OK;
++}
+diff --git a/libamdf/src/platform/macos/wait.c b/libamdf/src/platform/macos/wait.c
+new file mode 100644
+index 00000000..14b881c4
+--- /dev/null
++++ b/libamdf/src/platform/macos/wait.c
+@@ -0,0 +1,24 @@
++// Copyright 2026 The IREE Authors
++//
++// Licensed under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++
++#include "libamdf/src/platform/wait.h"
++
++#include <sched.h>
++#include <time.h>
++
++#include "libamdf/src/platform/linux/file.h"
++
++amdf_status_t amdf_platform_wait_query_time(uint64_t* out_nanoseconds) {
++  struct timespec now;
++  if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
++    return amdf_linux_error(errno);
++  }
++  *out_nanoseconds =
++      (uint64_t)now.tv_sec * UINT64_C(1000000000) + (uint64_t)now.tv_nsec;
++  return AMDF_STATUS_OK;
++}
++
++void amdf_platform_wait_yield(void) { sched_yield(); }
+diff --git a/libamdf/src/provider/BUILD.bazel b/libamdf/src/provider/BUILD.bazel
+index 522ec1e6..ca74f56c 100644
+--- a/libamdf/src/provider/BUILD.bazel
++++ b/libamdf/src/provider/BUILD.bazel
+@@ -29,6 +29,7 @@ amdf_cc_library(
+     }),
+     target_compatible_with = select({
+         "@platforms//os:linux": [],
++        "@platforms//os:macos": [],
+         "@platforms//os:windows": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+     }),
+diff --git a/runtime/src/iree/hal/driver/amd/driver.c b/runtime/src/iree/hal/driver/amd/driver.c
+index f21826b0..5306338b 100644
+--- a/runtime/src/iree/hal/driver/amd/driver.c
++++ b/runtime/src/iree/hal/driver/amd/driver.c
+@@ -301,12 +301,13 @@ static iree_status_t iree_hal_amd_driver_create_gpu_device(
+       continue;
+     }
+     if (iree_string_view_equal(params[i].key, IREE_SV("tsan_shadow_size"))) {
+-      if (!iree_string_view_atoi_uint64(params[i].value,
+-                                        &options.tsan.memory.shadow_size)) {
++      uint64_t shadow_size = 0;
++      if (!iree_string_view_atoi_uint64(params[i].value, &shadow_size)) {
+         return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                                 "GPU TSAN shadow size must be an unsigned "
+                                 "byte count");
+       }
++      options.tsan.memory.shadow_size = (iree_device_size_t)shadow_size;
+       continue;
+     }
+     uint32_t* value = NULL;
+diff --git a/runtime/src/iree/hal/driver/amd/fabric/asan.c b/runtime/src/iree/hal/driver/amd/fabric/asan.c
+index 47b18937..c892bb3b 100644
+--- a/runtime/src/iree/hal/driver/amd/fabric/asan.c
++++ b/runtime/src/iree/hal/driver/amd/fabric/asan.c
+@@ -365,8 +365,7 @@ void iree_hal_amd_fabric_asan_flush_quarantine(
+ 
+ void iree_hal_amd_fabric_asan_quarantine(
+     iree_hal_amd_fabric_asan_t* state,
+-    iree_hal_amd_fabric_asan_quarantine_entry_t* entry,
+-    iree_device_size_t mapped_size,
++    iree_hal_amd_fabric_asan_quarantine_entry_t* entry, uint64_t mapped_size,
+     void(IREE_API_PTR* release_fn)(void* user_data), void* user_data) {
+   if (state->quarantine_limit == 0) {
+     iree_slim_mutex_lock(&state->quarantine_mutex);
+diff --git a/runtime/src/iree/hal/memory_scope_host_generic.c b/runtime/src/iree/hal/memory_scope_host_generic.c
+index 63e62d66..d1303a58 100644
+--- a/runtime/src/iree/hal/memory_scope_host_generic.c
++++ b/runtime/src/iree/hal/memory_scope_host_generic.c
+@@ -6,6 +6,25 @@
+ 
+ #include "iree/hal/memory_scope.h"
+ 
++#if defined(__aarch64__)
++static void iree_hal_memory_transition_host_fence_arm64(
++    iree_hal_host_cache_fence_t fence) {
++  switch (fence) {
++    case IREE_HAL_HOST_CACHE_FENCE_NONE:
++      break;
++    case IREE_HAL_HOST_CACHE_FENCE_X86_SFENCE:
++      __asm__ volatile("dsb st" ::: "memory");
++      break;
++    case IREE_HAL_HOST_CACHE_FENCE_X86_MFENCE:
++      __asm__ volatile("dsb sy" ::: "memory");
++      break;
++    default:
++      IREE_ASSERT_UNREACHABLE("unqualified host cache fence");
++      break;
++  }
++}
++#endif
++
+ IREE_API_EXPORT void iree_hal_memory_transition_execute_host_direct(
+     const iree_hal_memory_transition_recipe_info_t* info, const void* pointer,
+     iree_device_size_t length) {
+@@ -13,10 +32,17 @@ IREE_API_EXPORT void iree_hal_memory_transition_execute_host_direct(
+   if (!length) {
+     return;
+   }
++#if defined(__aarch64__)
++  IREE_ASSERT(info->host.instruction == IREE_HAL_HOST_CACHE_INSTRUCTION_NONE,
++              "ARM64 host cache flushes must use HOST_API");
++  iree_hal_memory_transition_host_fence_arm64(info->host.fence_before);
++  iree_hal_memory_transition_host_fence_arm64(info->host.fence_after);
++#else
+   // Backends on hosts without a direct instruction implementation must qualify
+   // native maintenance through HOST_API. An empty direct program is portable.
+   IREE_ASSERT(info->host.instruction == IREE_HAL_HOST_CACHE_INSTRUCTION_NONE &&
+                   info->host.fence_before == IREE_HAL_HOST_CACHE_FENCE_NONE &&
+                   info->host.fence_after == IREE_HAL_HOST_CACHE_FENCE_NONE,
+               "backend published an unqualified direct host recipe");
++#endif
+ }
