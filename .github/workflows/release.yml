@@ -73,7 +73,7 @@ jobs:
     name: Build, sign, notarize, and publish (${{ needs.resolve.outputs.tag }})
     needs: resolve
     if: needs.resolve.outputs.should_build == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 180
     env:
       TARGET_TAG: ${{ needs.resolve.outputs.tag }}
