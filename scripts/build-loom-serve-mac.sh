@@ -91,6 +91,7 @@ command -v "$bazel_cmd" >/dev/null 2>&1 || {
 bazel_flags=(
   --config=opt
   --config=macos-arm64
+  --copt=-Wno-error=format
   --stamp
   "--embed_label=${version}@${commit}"
   --//loom/config:shared_tools=false
